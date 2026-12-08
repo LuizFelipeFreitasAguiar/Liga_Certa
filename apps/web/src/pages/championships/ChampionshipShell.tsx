@@ -59,7 +59,9 @@ export default function ChampionshipShell() {
             className={({ isActive }) =>
               cn(
                 'shrink-0 rounded-t-xl px-4 py-2.5 font-display text-sm font-medium transition',
-                isActive ? 'bg-liga-blue text-white' : 'text-white/60 hover:bg-white/10 hover:text-white',
+                isActive
+                  ? 'bg-liga-blue/20 text-liga-blue ring-1 ring-liga-blue/40'
+                  : 'text-white/60 hover:bg-white/10 hover:text-white',
               )
             }
           >

@@ -22,6 +22,14 @@ import type { UserRole } from '@/types';
 
 function isNavActive(pathname: string, to: string) {
   if (to === '/dashboard') return pathname === '/dashboard';
+  if (to === '/championships') {
+    if (pathname === '/championships') return true;
+    if (!pathname.startsWith('/championships/')) return false;
+    return !pathname.startsWith('/championships/join') && !pathname.startsWith('/championships/new');
+  }
+  if (to === '/meu-time' || to === '/teams/new') {
+    return pathname === '/meu-time' || pathname === '/teams/new' || /^\/teams\/[^/]+/.test(pathname);
+  }
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
@@ -88,22 +96,26 @@ export function AppLayout() {
             </button>
           </div>
           <nav className="flex flex-col gap-1">
-            {visibleNav.map(({ to, label, icon: Icon }) => (
-              <Link
-                key={to}
-                to={to}
-                onClick={() => setMobileOpen(false)}
-                className={cn(
-                  'flex items-center gap-3 rounded-xl px-4 py-3 font-display text-sm font-medium transition',
-                  isNavActive(location.pathname, to)
-                    ? 'bg-liga-blue text-white'
-                    : 'text-white/70 hover:bg-white/10 hover:text-white',
-                )}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                {label}
-              </Link>
-            ))}
+            {visibleNav.map(({ to, label, icon: Icon }) => {
+              const href = to === '/meu-time' && role === 'TEAM' && !user?.teamId ? '/teams/new' : to;
+              const text = to === '/meu-time' && role === 'TEAM' && !user?.teamId ? 'Criar meu time' : label;
+              return (
+                <Link
+                  key={`${to}-${label}`}
+                  to={href}
+                  onClick={() => setMobileOpen(false)}
+                  className={cn(
+                    'flex items-center gap-3 rounded-xl px-4 py-3 font-display text-sm font-medium transition',
+                    isNavActive(location.pathname, to)
+                      ? 'bg-liga-blue/20 text-liga-blue ring-1 ring-liga-blue/40'
+                      : 'text-white/70 hover:bg-white/10 hover:text-white',
+                  )}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {text}
+                </Link>
+              );
+            })}
           </nav>
           <button
             type="button"

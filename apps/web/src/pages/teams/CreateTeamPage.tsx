@@ -16,12 +16,12 @@ import {
 } from '@/components/layout/FigmaAppUI';
 import { getApiErrorMessage } from '@/utils/apiError';
 import api from '@/api/client';
-import { getAuthToken } from '@/utils/auth';
+import { getAuthRole, getAuthToken, getAuthUser, setAuthUser } from '@/utils/auth';
 
 const schema = z.object({
   name: z.string().min(2, 'Nome obrigatório'),
   shortName: z.string().min(2, 'Sigla obrigatória').max(5),
-  championshipId: z.string().uuid('Selecione um campeonato'),
+  championshipId: z.string().uuid().optional().or(z.literal('')),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -33,6 +33,9 @@ export default function CreateTeamPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const role = getAuthRole();
+  const user = getAuthUser();
+  const isTeamAccount = role === 'TEAM';
   const [shieldUrl, setShieldUrl] = useState<string | undefined>();
   const [preview, setPreview] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -43,7 +46,7 @@ export default function CreateTeamPage() {
   const { data: championships } = useQuery({
     queryKey: ['championships'],
     queryFn: () => api.get('/championships').then((r) => r.data),
-    enabled: !locked,
+    enabled: !locked && !isTeamAccount,
   });
 
   const { data: championship } = useQuery({
@@ -54,25 +57,45 @@ export default function CreateTeamPage() {
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
-    defaultValues: { championshipId: preselectedChampionship },
+    defaultValues: { championshipId: preselectedChampionship || '' },
   });
 
   const [saveError, setSaveError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState('');
 
   const mutation = useMutation({
-    mutationFn: (data: FormData) => api.post('/teams', { ...data, shieldUrl }),
-    onSuccess: async (_res, vars) => {
+    mutationFn: (data: FormData) =>
+      api.post('/teams', {
+        name: data.name,
+        shortName: data.shortName,
+        shieldUrl,
+        championshipId: data.championshipId || undefined,
+      }),
+    onSuccess: async (res, vars) => {
       setSaveError(null);
       setSuccessMsg('Time cadastrado com sucesso!');
+      if (res.data?.accessToken) {
+        localStorage.setItem('liga_certa_token', res.data.accessToken);
+      }
+      if (user && res.data?.id) {
+        setAuthUser({ ...user, teamId: res.data.id });
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['teams'] }),
-        queryClient.invalidateQueries({ queryKey: ['teams', vars.championshipId] }),
-        queryClient.invalidateQueries({ queryKey: ['championship', vars.championshipId] }),
         queryClient.invalidateQueries({ queryKey: ['me-plan'] }),
-        queryClient.refetchQueries({ queryKey: ['teams', vars.championshipId] }),
+        vars.championshipId
+          ? queryClient.invalidateQueries({ queryKey: ['teams', vars.championshipId] })
+          : Promise.resolve(),
+        vars.championshipId
+          ? queryClient.invalidateQueries({ queryKey: ['championship', vars.championshipId] })
+          : Promise.resolve(),
       ]);
-      setTimeout(() => navigate(`/championships/${vars.championshipId}`), 500);
+      const next = isTeamAccount
+        ? `/teams/${res.data.id}`
+        : vars.championshipId
+          ? `/championships/${vars.championshipId}`
+          : `/teams/${res.data.id}`;
+      setTimeout(() => navigate(next), 500);
     },
     onError: (err) => {
       setSuccessMsg('');
@@ -119,8 +142,14 @@ export default function CreateTeamPage() {
         </Link>
       )}
       <AppPageHeader
-        title="Novo time"
-        description={locked ? `Incluir time em ${championship?.name || 'este campeonato'}.` : 'Cadastre um time em um campeonato da sua organização.'}
+        title={isTeamAccount ? 'Criar meu time' : 'Novo time'}
+        description={
+          isTeamAccount
+            ? 'Cadastre o time agora. Depois entre no torneio com o código — os dados são aproveitados automaticamente.'
+            : locked
+              ? `Incluir time em ${championship?.name || 'este campeonato'}.`
+              : 'Campeonato é opcional. Você pode vincular o time depois.'
+        }
       />
       {successMsg && <div className="mb-4"><FigmaSuccessBanner message={successMsg} /></div>}
       {uploadError && <FigmaErrorBanner message={uploadError} />}
@@ -139,22 +168,24 @@ export default function CreateTeamPage() {
           <FigmaFormField label="Sigla" error={errors.shortName?.message}>
             <FigmaInput placeholder="AGU" maxLength={5} {...register('shortName')} />
           </FigmaFormField>
-          {locked ? (
-            <>
-              <input type="hidden" {...register('championshipId')} />
-              <FigmaFormField label="Campeonato">
-                <FigmaInput value={championship?.name || '…'} disabled readOnly />
+          {!isTeamAccount && (
+            locked ? (
+              <>
+                <input type="hidden" {...register('championshipId')} />
+                <FigmaFormField label="Campeonato">
+                  <FigmaInput value={championship?.name || '…'} disabled readOnly />
+                </FigmaFormField>
+              </>
+            ) : (
+              <FigmaFormField label="Campeonato (opcional)" error={errors.championshipId?.message}>
+                <FigmaSelect {...register('championshipId')}>
+                  <option value="">Sem campeonato por enquanto</option>
+                  {championships?.map((c: { id: string; name: string }) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </FigmaSelect>
               </FigmaFormField>
-            </>
-          ) : (
-            <FigmaFormField label="Campeonato" error={errors.championshipId?.message}>
-              <FigmaSelect {...register('championshipId')}>
-                <option value="">Selecione o campeonato...</option>
-                {championships?.map((c: { id: string; name: string }) => (
-                  <option key={c.id} value={c.id}>{c.name}</option>
-                ))}
-              </FigmaSelect>
-            </FigmaFormField>
+            )
           )}
           <FigmaFormField label="Escudo (logo)">
             <input
@@ -172,7 +203,13 @@ export default function CreateTeamPage() {
           </FigmaFormField>
           <FigmaFormActions
             onCancel={() =>
-              navigate(locked ? `/championships/${preselectedChampionship}` : '/championships')
+              navigate(
+                isTeamAccount
+                  ? '/dashboard'
+                  : locked
+                    ? `/championships/${preselectedChampionship}`
+                    : '/championships',
+              )
             }
             submitLabel="Salvar time"
             loading={mutation.isPending || uploading}

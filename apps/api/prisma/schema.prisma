@@ -138,13 +138,13 @@ model Team {
   name           String    @db.VarChar(200)
   shortName      String    @map("short_name") @db.VarChar(10)
   shieldUrl      String?   @map("shield_url") @db.VarChar(500)
-  championshipId String    @map("championship_id")
+  championshipId String?   @map("championship_id")
   groupId        String?   @map("group_id")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
   deletedAt      DateTime? @map("deleted_at")
 
-  championship Championship @relation(fields: [championshipId], references: [id])
+  championship Championship? @relation(fields: [championshipId], references: [id])
   group        Group?      @relation(fields: [groupId], references: [id])
   players      Player[]
   coaches      Coach[]

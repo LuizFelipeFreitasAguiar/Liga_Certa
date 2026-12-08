@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AppPageHeader } from '@/layouts/AppLayout';
 import {
   FigmaPanel,
@@ -19,8 +19,8 @@ import { getAuthUser, setAuthUser } from '@/utils/auth';
 
 const schema = z.object({
   code: z.string().min(3, 'Informe o código do torneio'),
-  teamName: z.string().min(2, 'Nome do time obrigatório').optional().or(z.literal('')),
-  shortName: z.string().min(2, 'Sigla obrigatória').max(6).optional().or(z.literal('')),
+  teamName: z.string().optional().or(z.literal('')),
+  shortName: z.string().max(6).optional().or(z.literal('')),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -47,14 +47,18 @@ export default function JoinChampionshipPage() {
       }),
     onSuccess: async (res) => {
       setErrorMsg('');
-      setSuccessMsg('Entrada confirmada! Abrindo o torneio…');
+      setSuccessMsg('Time vinculado ao torneio! Abrindo…');
       const next = res.data;
+      if (next?.accessToken) {
+        localStorage.setItem('liga_certa_token', next.accessToken);
+      }
       if (user && next?.teamId) {
         setAuthUser({ ...user, teamId: next.teamId });
       }
       await Promise.all([
         queryClient.invalidateQueries(),
         queryClient.refetchQueries({ queryKey: ['championships'] }),
+        next?.teamId ? queryClient.refetchQueries({ queryKey: ['team', next.teamId] }) : Promise.resolve(),
       ]);
       setTimeout(
         () => navigate(next?.championshipId ? `/championships/${next.championshipId}` : '/dashboard'),
@@ -71,8 +75,21 @@ export default function JoinChampionshipPage() {
     <div>
       <AppPageHeader
         title="Entrar no torneio"
-        description="Use o código que a organização enviou. Seu e-mail cuida só do seu time."
+        description={
+          user?.teamId
+            ? 'Informe o código. Seu time já cadastrado será vinculado e os dados aproveitados.'
+            : 'Crie o time antes ou informe nome e sigla abaixo para cadastrar junto com a entrada.'
+        }
       />
+      {needsTeamData && (
+        <div className="mb-4 rounded-2xl border border-liga-blue/30 bg-liga-blue/10 p-4 font-display text-sm text-white/80">
+          Ainda sem time?{' '}
+          <Link to="/teams/new" className="font-semibold text-liga-blue hover:underline">
+            Criar meu time
+          </Link>{' '}
+          e depois volte com o código.
+        </div>
+      )}
       {successMsg && (
         <div className="mb-4">
           <FigmaSuccessBanner message={successMsg} />

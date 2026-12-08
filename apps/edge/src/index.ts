@@ -9,9 +9,19 @@ const app = new Hono<{ Bindings: Env; Variables: Vars }>();
 
 app.use('*', cors({ origin: '*', allowHeaders: ['Content-Type', 'Authorization'] }));
 
+let schemaReady: Promise<void> | null = null;
+
+async function ensureSchema(db: Sql) {
+  // Time pode existir sem campeonato; vínculo fica em standings (+ championship_id opcional)
+  await db`ALTER TABLE teams ALTER COLUMN championship_id DROP NOT NULL`.catch(() => undefined);
+}
+
 app.use('/api/*', async (c, next) => {
   if (!c.env.DATABASE_URL) return c.json({ message: 'DATABASE_URL missing' }, 500);
-  c.set('sql', makeSql(c.env.DATABASE_URL));
+  const db = makeSql(c.env.DATABASE_URL);
+  c.set('sql', db);
+  if (!schemaReady) schemaReady = ensureSchema(db);
+  await schemaReady;
   await next();
 });
 
@@ -40,12 +50,41 @@ const FREE_TEAM_QUOTA = 4;
 
 async function countOwnerTeams(db: Sql, ownerId: string) {
   const [row] = await db`
-    select count(*)::int as c
+    select count(distinct t.id)::int as c
     from teams t
-    join championships ch on ch.id = t.championship_id
-    where t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${ownerId}
+    left join standings s on s.team_id = t.id and s.deleted_at is null
+    left join championships ch_s on ch_s.id = s.championship_id and ch_s.deleted_at is null
+    left join championships ch_t on ch_t.id = t.championship_id and ch_t.deleted_at is null
+    where t.deleted_at is null
+      and (ch_s.owner_id = ${ownerId} or ch_t.owner_id = ${ownerId})
   `;
   return Number(row?.c || 0);
+}
+
+async function teamInChampionship(db: Sql, teamId: string, championshipId: string) {
+  const viaStanding = await db`
+    select 1 from standings
+    where team_id = ${teamId} and championship_id = ${championshipId} and deleted_at is null
+    limit 1
+  `;
+  if (viaStanding.length) return true;
+  const viaTeam = await db`
+    select 1 from teams
+    where id = ${teamId} and championship_id = ${championshipId} and deleted_at is null
+    limit 1
+  `;
+  return viaTeam.length > 0;
+}
+
+async function listTeamsInChampionship(db: Sql, championshipId: string) {
+  return db`
+    select distinct on (t.id) t.*
+    from teams t
+    left join standings s on s.team_id = t.id and s.championship_id = ${championshipId} and s.deleted_at is null
+    where t.deleted_at is null
+      and (s.team_id is not null or t.championship_id = ${championshipId})
+    order by t.id, t.name asc
+  `;
 }
 
 async function getOwnerPlan(db: Sql, ownerId: string) {
@@ -283,8 +322,11 @@ async function assertTeamAccess(db: Sql, user: AuthUser, teamId: string) {
   if (user.role === 'ORGANIZER') {
     const rows = await db`
       select t.id from teams t
-      join championships ch on ch.id = t.championship_id
-      where t.id = ${teamId} and t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${user.userId}
+      left join standings s on s.team_id = t.id and s.deleted_at is null
+      left join championships ch_s on ch_s.id = s.championship_id and ch_s.deleted_at is null
+      left join championships ch_t on ch_t.id = t.championship_id and ch_t.deleted_at is null
+      where t.id = ${teamId} and t.deleted_at is null
+        and (ch_s.owner_id = ${user.userId} or ch_t.owner_id = ${user.userId})
       limit 1
     `;
     return rows.length > 0;
@@ -315,63 +357,43 @@ api.post('/invite/join', async (c) => {
   const ownerId = String(champs[0].owner_id);
   const now = new Date().toISOString();
   let teamId = user.teamId;
-  let creatingNewTeam = false;
 
   if (teamId) {
     const current = await db`
-      select id, championship_id, name, short_name from teams
+      select id, name, short_name from teams
       where id = ${teamId} and deleted_at is null limit 1
     `;
-    if (!current.length) {
-      teamId = null;
-    } else if (String(current[0].championship_id) === championshipId) {
-      await db`
-        insert into standings (id, team_id, championship_id, created_at, updated_at)
-        values (${uuid()}, ${teamId}, ${championshipId}, ${now}, ${now})
-        on conflict (team_id, championship_id) do update set deleted_at = null, updated_at = ${now}
-      `;
-      return c.json({
-        message: 'Seu time já participa deste torneio.',
-        teamId,
-        championshipId,
-        inviteSlug: invites[0].slug,
-      });
-    } else {
-      creatingNewTeam = true;
-    }
-  } else {
-    creatingNewTeam = true;
+    if (!current.length) teamId = null;
   }
 
-  if (creatingNewTeam) {
+  if (!teamId) {
+    if (!body.teamName?.trim() || !body.shortName?.trim()) {
+      return c.json({
+        message: 'Crie seu time antes (nome e sigla) ou cadastre em Meu time e depois entre com o código.',
+        code: 'TEAM_REQUIRED',
+      }, 400);
+    }
     const quotaErr = await assertOwnerCanAddTeam(db, ownerId);
     if (quotaErr) return c.json(quotaErr, 403);
-  }
-
-  if (teamId && creatingNewTeam) {
-    const current = await db`
-      select id, championship_id, name, short_name from teams
-      where id = ${teamId} and deleted_at is null limit 1
-    `;
-    const newId = uuid();
-    const name = body.teamName?.trim() || String(current[0]?.name || 'Time');
-    const shortName = body.shortName?.trim() || String(current[0]?.short_name || 'TM');
-    await db`
-      insert into teams (id, name, short_name, championship_id, created_at, updated_at)
-      values (${newId}, ${name}, ${shortName}, ${championshipId}, ${now}, ${now})
-    `;
-    await db`update users set team_id = ${newId}, updated_at = ${now} where id = ${user.userId}`;
-    teamId = newId;
-  } else if (!teamId) {
-    if (!body.teamName || !body.shortName) {
-      return c.json({ message: 'Informe o nome e a sigla do seu time.' }, 400);
-    }
     teamId = uuid();
     await db`
       insert into teams (id, name, short_name, championship_id, created_at, updated_at)
-      values (${teamId}, ${body.teamName}, ${body.shortName}, ${championshipId}, ${now}, ${now})
+      values (${teamId}, ${body.teamName.trim()}, ${body.shortName.trim()}, ${championshipId}, ${now}, ${now})
     `;
     await db`update users set team_id = ${teamId}, updated_at = ${now} where id = ${user.userId}`;
+  } else {
+    // Reutiliza o time existente — só vincula ao campeonato
+    const already = await teamInChampionship(db, teamId, championshipId);
+    if (!already) {
+      const quotaErr = await assertOwnerCanAddTeam(db, ownerId);
+      if (quotaErr) return c.json(quotaErr, 403);
+    }
+    await db`
+      update teams set
+        championship_id = coalesce(championship_id, ${championshipId}),
+        updated_at = ${now}
+      where id = ${teamId}
+    `;
   }
 
   await db`
@@ -380,11 +402,19 @@ api.post('/invite/join', async (c) => {
     on conflict (team_id, championship_id) do update set deleted_at = null, updated_at = ${now}
   `;
 
+  const accessToken = await signToken(c.env.JWT_SECRET, {
+    userId: user.userId,
+    email: user.email,
+    role: user.role,
+    teamId,
+  });
+
   return c.json({
-    message: 'Time entrou no torneio.',
+    message: 'Time vinculado ao torneio. Dados do time foram aproveitados.',
     teamId,
     championshipId,
     inviteSlug: invites[0].slug,
+    accessToken,
   });
 });
 
@@ -397,9 +427,10 @@ api.get('/championships', async (c) => {
     rows = await db`select * from championships where deleted_at is null order by created_at desc`;
   } else if (user.role === 'TEAM' && user.teamId) {
     rows = await db`
-      select ch.* from championships ch
-      join teams t on t.championship_id = ch.id
-      where ch.deleted_at is null and t.id = ${user.teamId} and t.deleted_at is null
+      select distinct ch.* from championships ch
+      left join standings s on s.championship_id = ch.id and s.team_id = ${user.teamId} and s.deleted_at is null
+      left join teams t on t.id = ${user.teamId} and t.championship_id = ch.id and t.deleted_at is null
+      where ch.deleted_at is null and (s.team_id is not null or t.id is not null)
       order by ch.created_at desc
     `;
   } else if (user.role === 'TEAM') {
@@ -430,13 +461,10 @@ api.get('/championships/:id', async (c) => {
   if (!rows.length) return c.json(null, 404);
   const r = rows[0];
   if (user.role === 'TEAM') {
-    if (!user.teamId) return c.json({ message: 'Entre em um torneio primeiro.' }, 403);
-    const mine = await db`
-      select id from teams
-      where id = ${user.teamId} and championship_id = ${id} and deleted_at is null
-      limit 1
-    `;
-    if (!mine.length) return c.json({ message: 'Seu time não participa deste torneio.' }, 403);
+    if (!user.teamId) return c.json({ message: 'Crie seu time e entre no torneio com o código.' }, 403);
+    if (!(await teamInChampionship(db, user.teamId, id))) {
+      return c.json({ message: 'Seu time não participa deste torneio.' }, 403);
+    }
   } else if (user.role === 'ORGANIZER' && r.owner_id !== user.userId) {
     return c.json({ message: 'Campeonato de outra organização.' }, 403);
   }
@@ -615,20 +643,32 @@ api.get('/teams', async (c) => {
     if (user.role === 'ORGANIZER' && !(await championshipOwnedBy(db, user, championshipId))) {
       return c.json({ message: 'Campeonato de outra organização.' }, 403);
     }
-    const rows = await db`select * from teams where deleted_at is null and championship_id = ${championshipId} order by name asc`;
-    return c.json(rows.map(mapTeam));
+    const rows = await listTeamsInChampionship(db, championshipId);
+    return c.json(
+      rows
+        .map(mapTeam)
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR')),
+    );
   }
   if (user.role === 'ADMIN') {
     const rows = await db`select * from teams where deleted_at is null order by name asc`;
     return c.json(rows.map(mapTeam));
   }
   const rows = await db`
-    select t.* from teams t
-    join championships ch on ch.id = t.championship_id
-    where t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${user.userId}
-    order by t.name asc
+    select distinct on (t.id) t.*
+    from teams t
+    left join standings s on s.team_id = t.id and s.deleted_at is null
+    left join championships ch_s on ch_s.id = s.championship_id and ch_s.deleted_at is null
+    left join championships ch_t on ch_t.id = t.championship_id and ch_t.deleted_at is null
+    where t.deleted_at is null
+      and (ch_s.owner_id = ${user.userId} or ch_t.owner_id = ${user.userId})
+    order by t.id, t.name asc
   `;
-  return c.json(rows.map(mapTeam));
+  return c.json(
+    rows
+      .map(mapTeam)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'pt-BR')),
+  );
 });
 
 api.get('/teams/:id', async (c) => {
@@ -658,41 +698,76 @@ api.get('/teams/:id', async (c) => {
 });
 
 api.post('/teams', async (c) => {
-  const denied = requireOrg(c);
-  if (denied) return denied;
   const body = await c.req.json<{
     name: string;
     shortName: string;
-    championshipId: string;
+    championshipId?: string | null;
     shieldUrl?: string;
     groupId?: string;
   }>();
   const db = c.get('sql');
   const user = c.get('user');
-  const ownerErr = await assertChampionshipOwner(db, user, body.championshipId);
-  if (ownerErr) return c.json(ownerErr, 403);
-  const champs = await db`select owner_id from championships where id = ${body.championshipId} and deleted_at is null limit 1`;
-  if (!champs.length) return c.json({ message: 'Campeonato não encontrado.' }, 404);
-  const quotaErr = await assertOwnerCanAddTeam(db, String(champs[0].owner_id));
-  if (quotaErr) return c.json(quotaErr, 403);
+  if (!body.name?.trim() || !body.shortName?.trim()) {
+    return c.json({ message: 'Nome e sigla são obrigatórios.' }, 400);
+  }
+
+  // Conta de time: cria o próprio time (sem campeonato). Depois vincula com o código.
+  if (user.role === 'TEAM') {
+    if (user.teamId) {
+      return c.json({ message: 'Você já possui um time. Edite em Meu time ou entre no torneio com o código.' }, 409);
+    }
+    const id = uuid();
+    const now = new Date().toISOString();
+    await db`
+      insert into teams (id, name, short_name, shield_url, championship_id, group_id, created_at, updated_at)
+      values (${id}, ${body.name.trim()}, ${body.shortName.trim()}, ${body.shieldUrl ?? null}, null, null, ${now}, ${now})
+    `;
+    await db`update users set team_id = ${id}, updated_at = ${now} where id = ${user.userId}`;
+    const accessToken = await signToken(c.env.JWT_SECRET, {
+      userId: user.userId,
+      email: user.email,
+      role: user.role,
+      teamId: id,
+    });
+    return c.json(
+      { id, name: body.name.trim(), shortName: body.shortName.trim(), shieldUrl: body.shieldUrl, championshipId: null, accessToken },
+      201,
+    );
+  }
+
+  const denied = requireOrg(c);
+  if (denied) return denied;
+
+  const championshipId = body.championshipId || null;
+  if (championshipId) {
+    const ownerErr = await assertChampionshipOwner(db, user, championshipId);
+    if (ownerErr) return c.json(ownerErr, 403);
+    const champs = await db`select owner_id from championships where id = ${championshipId} and deleted_at is null limit 1`;
+    if (!champs.length) return c.json({ message: 'Campeonato não encontrado.' }, 404);
+    const quotaErr = await assertOwnerCanAddTeam(db, String(champs[0].owner_id));
+    if (quotaErr) return c.json(quotaErr, 403);
+  }
+
   const id = uuid();
   const now = new Date().toISOString();
   await db`
     insert into teams (id, name, short_name, shield_url, championship_id, group_id, created_at, updated_at)
-    values (${id}, ${body.name}, ${body.shortName}, ${body.shieldUrl ?? null}, ${body.championshipId}, ${body.groupId ?? null}, ${now}, ${now})
+    values (${id}, ${body.name.trim()}, ${body.shortName.trim()}, ${body.shieldUrl ?? null}, ${championshipId}, ${body.groupId ?? null}, ${now}, ${now})
   `;
-  await db`
-    insert into standings (id, team_id, championship_id, created_at, updated_at)
-    values (${uuid()}, ${id}, ${body.championshipId}, ${now}, ${now})
-    on conflict do nothing
-  `;
+  if (championshipId) {
+    await db`
+      insert into standings (id, team_id, championship_id, created_at, updated_at)
+      values (${uuid()}, ${id}, ${championshipId}, ${now}, ${now})
+      on conflict do nothing
+    `;
+  }
   return c.json(
     {
       id,
-      name: body.name,
-      shortName: body.shortName,
+      name: body.name.trim(),
+      shortName: body.shortName.trim(),
       shieldUrl: body.shieldUrl,
-      championshipId: body.championshipId,
+      championshipId,
     },
     201,
   );
@@ -904,7 +979,7 @@ api.post('/staff', async (c) => {
 
 // ---- Matches + standings recalc ----
 async function recalculateStandings(db: Sql, championshipId: string) {
-  const teams = await db`select id from teams where championship_id = ${championshipId} and deleted_at is null`;
+  const teams = await listTeamsInChampionship(db, championshipId);
   const finished = await db`
     select m.home_team_id, m.away_team_id, m.home_score, m.away_score
     from matches m
@@ -956,8 +1031,17 @@ api.get('/matches', async (c) => {
         join rounds r on r.id = m.round_id
         join teams ht on ht.id = m.home_team_id
         join teams at on at.id = m.away_team_id
-        join teams myt on myt.championship_id = r.championship_id
-        where m.deleted_at is null and myt.id = ${user.teamId}
+        where m.deleted_at is null
+          and (
+            exists (
+              select 1 from standings s
+              where s.team_id = ${user.teamId} and s.championship_id = r.championship_id and s.deleted_at is null
+            )
+            or exists (
+              select 1 from teams myt
+              where myt.id = ${user.teamId} and myt.championship_id = r.championship_id and myt.deleted_at is null
+            )
+          )
         order by m.scheduled_at asc
       `;
       return c.json(
@@ -1102,13 +1186,9 @@ api.post('/matches', async (c) => {
   const user = c.get('user');
   const ownerErr = await assertChampionshipOwner(db, user, body.championshipId);
   if (ownerErr) return c.json(ownerErr, 403);
-  const homeOk = await db`
-    select id from teams where id = ${body.homeTeamId} and championship_id = ${body.championshipId} and deleted_at is null limit 1
-  `;
-  const awayOk = await db`
-    select id from teams where id = ${body.awayTeamId} and championship_id = ${body.championshipId} and deleted_at is null limit 1
-  `;
-  if (!homeOk.length || !awayOk.length) {
+  const homeOk = await teamInChampionship(db, body.homeTeamId, body.championshipId);
+  const awayOk = await teamInChampionship(db, body.awayTeamId, body.championshipId);
+  if (!homeOk || !awayOk) {
     return c.json({ message: 'Os times devem pertencer a este campeonato.' }, 400);
   }
   const roundNumber = body.roundNumber ?? 1;
@@ -1154,12 +1234,14 @@ api.patch('/matches/:id', async (c) => {
   if (ownerErr) return c.json(ownerErr, 403);
   const champId = String(existing[0].championship_id);
   if (body.homeTeamId) {
-    const ok = await db`select id from teams where id = ${body.homeTeamId as string} and championship_id = ${champId} and deleted_at is null limit 1`;
-    if (!ok.length) return c.json({ message: 'Mandante deve ser deste campeonato.' }, 400);
+    if (!(await teamInChampionship(db, body.homeTeamId as string, champId))) {
+      return c.json({ message: 'Mandante deve ser deste campeonato.' }, 400);
+    }
   }
   if (body.awayTeamId) {
-    const ok = await db`select id from teams where id = ${body.awayTeamId as string} and championship_id = ${champId} and deleted_at is null limit 1`;
-    if (!ok.length) return c.json({ message: 'Visitante deve ser deste campeonato.' }, 400);
+    if (!(await teamInChampionship(db, body.awayTeamId as string, champId))) {
+      return c.json({ message: 'Visitante deve ser deste campeonato.' }, 400);
+    }
   }
   const nextStatus =
     (body.status as string) ||
@@ -1286,8 +1368,13 @@ api.get('/standings', async (c) => {
         ? await db`
             select s.*, t.name as team_name from standings s
             join teams t on t.id = s.team_id
-            join teams myt on myt.championship_id = s.championship_id
-            where s.deleted_at is null and myt.id = ${user.teamId}
+            where s.deleted_at is null
+              and exists (
+                select 1 from standings mine
+                where mine.team_id = ${user.teamId}
+                  and mine.championship_id = s.championship_id
+                  and mine.deleted_at is null
+              )
             order by s.points desc, s.goals_for desc
           `
         : await db`
@@ -1319,9 +1406,11 @@ api.get('/statistics/dashboard', async (c) => {
   if (user.role === 'ORGANIZER') {
     const [championships] = await db`select count(*)::int as c from championships where deleted_at is null and owner_id = ${user.userId}`;
     const [teams] = await db`
-      select count(*)::int as c from teams t
-      join championships ch on ch.id = t.championship_id
-      where t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${user.userId}
+      select count(distinct t.id)::int as c from teams t
+      left join standings s on s.team_id = t.id and s.deleted_at is null
+      left join championships ch_s on ch_s.id = s.championship_id and ch_s.deleted_at is null
+      left join championships ch_t on ch_t.id = t.championship_id and ch_t.deleted_at is null
+      where t.deleted_at is null and (ch_s.owner_id = ${user.userId} or ch_t.owner_id = ${user.userId})
     `;
     const [matches] = await db`
       select count(*)::int as c from matches m
@@ -1339,15 +1428,24 @@ api.get('/statistics/dashboard', async (c) => {
   if (user.role === 'TEAM' && user.teamId) {
     const [championships] = await db`
       select count(distinct ch.id)::int as c from championships ch
-      join teams t on t.championship_id = ch.id
-      where t.id = ${user.teamId} and t.deleted_at is null and ch.deleted_at is null
+      left join standings s on s.championship_id = ch.id and s.team_id = ${user.teamId} and s.deleted_at is null
+      left join teams t on t.id = ${user.teamId} and t.championship_id = ch.id and t.deleted_at is null
+      where ch.deleted_at is null and (s.team_id is not null or t.id is not null)
     `;
-    const [teams] = await db`select 1::int as c`;
     const [matches] = await db`
       select count(*)::int as c from matches m
       join rounds r on r.id = m.round_id
-      join teams t on t.championship_id = r.championship_id
-      where m.deleted_at is null and t.id = ${user.teamId}
+      where m.deleted_at is null
+        and (
+          exists (
+            select 1 from standings s
+            where s.team_id = ${user.teamId} and s.championship_id = r.championship_id and s.deleted_at is null
+          )
+          or exists (
+            select 1 from teams t
+            where t.id = ${user.teamId} and t.championship_id = r.championship_id and t.deleted_at is null
+          )
+        )
     `;
     const [goals] = await db`
       select count(*)::int as c from goals g

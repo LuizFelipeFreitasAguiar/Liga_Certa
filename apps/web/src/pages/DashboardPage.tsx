@@ -53,9 +53,9 @@ export default function DashboardPage() {
         { to: '/teams', label: 'Times', desc: 'Cadastre equipes dentro da cota' },
       ]
     : [
+        { to: user?.teamId ? `/teams/${user.teamId}` : '/teams/new', label: user?.teamId ? 'Meu time' : 'Criar meu time', desc: 'Cadastre atletas e comissão' },
+        { to: '/championships/join', label: 'Entrar no torneio', desc: 'Vincule o time com o código' },
         { to: '/championships', label: 'Meus torneios', desc: 'Torneios em que você participa' },
-        { to: '/championships/join', label: 'Entrar no torneio', desc: 'Use o código da organização' },
-        { to: user?.teamId ? `/teams/${user.teamId}` : '/championships/join', label: 'Meu time', desc: 'Atletas e comissão' },
       ];
 
   const atLimit =
@@ -137,17 +137,21 @@ export default function DashboardPage() {
         ) : (
           <>
             <p className="font-display text-lg text-white/80">
-              Conta de time é livre: entre no torneio com o código e cadastre atletas e comissão.
+              Crie seu time quando quiser. Ao entrar no torneio com o código, os dados do time são aproveitados.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
-              <Link to="/championships/join" className="liga-btn-primary inline-flex items-center gap-2">
-                <KeyRound className="h-4 w-4" /> Entrar com código
-              </Link>
-              {user?.teamId && (
-                <Link to={`/teams/${user.teamId}`} className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-3 font-display text-sm text-white hover:bg-white/10">
+              {user?.teamId ? (
+                <Link to={`/teams/${user.teamId}`} className="liga-btn-primary inline-flex items-center gap-2">
                   <Shield className="h-4 w-4" /> Abrir meu time
                 </Link>
+              ) : (
+                <Link to="/teams/new" className="liga-btn-primary inline-flex items-center gap-2">
+                  <Shield className="h-4 w-4" /> Criar meu time
+                </Link>
               )}
+              <Link to="/championships/join" className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-3 font-display text-sm text-white hover:bg-white/10">
+                <KeyRound className="h-4 w-4" /> Entrar com código
+              </Link>
             </div>
           </>
         )}

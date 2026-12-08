@@ -151,9 +151,9 @@ export const router = createBrowserRouter([
       {
         path: '/teams/new',
         element: (
-          <OrgOnly>
+          <RoleRoute allow={['TEAM', 'ORGANIZER', 'ADMIN']}>
             <CreateTeamPage />
-          </OrgOnly>
+          </RoleRoute>
         ),
       },
       { path: '/meu-time', element: <TeamRedirect /> },
@@ -219,5 +219,5 @@ export const router = createBrowserRouter([
 function TeamRedirect() {
   const user = getAuthUser();
   if (user?.teamId) return <Navigate to={`/teams/${user.teamId}`} replace />;
-  return <Navigate to="/championships/join" replace />;
+  return <Navigate to="/teams/new" replace />;
 }
