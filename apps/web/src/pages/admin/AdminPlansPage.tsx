@@ -14,8 +14,16 @@ import {
   FigmaTableCell,
 } from '@/components/layout/FigmaAppUI';
 import { LoadingState } from '@/design-system/components';
-import { FREE_TEAM_QUOTA } from '@/utils/contact';
+import { FREE_TEAM_QUOTA, PLAN_OPTIONS } from '@/utils/contact';
 import api from '@/api/client';
+
+const PAID_PRESETS = PLAN_OPTIONS.filter((p) => !p.free).map((p) => ({
+  id: p.id,
+  name: p.name,
+  maxTeams: Number((p.teams.match(/\d+/) || ['16'])[0]),
+  planDays: 60,
+  totalLabel: p.totalLabel,
+}));
 
 type OrgRow = {
   id: string;
@@ -31,8 +39,9 @@ type OrgRow = {
 export default function AdminPlansPage() {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
-  const [maxTeams, setMaxTeams] = useState(String(360));
+  const [maxTeams, setMaxTeams] = useState(String(32));
   const [planDays, setPlanDays] = useState('60');
+  const [presetName, setPresetName] = useState('Liga');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -95,6 +104,30 @@ export default function AdminPlansPage() {
               required
             />
           </FigmaFormField>
+          <div>
+            <p className="mb-2 font-display text-sm text-white/60">Atalhos de plano</p>
+            <div className="flex flex-wrap gap-2">
+              {PAID_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    setMaxTeams(String(p.maxTeams));
+                    setPlanDays(String(p.planDays));
+                    setPresetName(p.name);
+                  }}
+                  className={`rounded-xl border px-3 py-2 font-display text-sm ${
+                    presetName === p.name
+                      ? 'border-liga-blue bg-liga-blue/20 text-liga-blue'
+                      : 'border-white/20 text-white hover:bg-white/10'
+                  }`}
+                >
+                  {p.name} · {p.maxTeams} times
+                  {p.totalLabel ? ` · ${p.totalLabel}` : ''}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <FigmaFormField label="Quantidade de times">
               <FigmaInput
@@ -118,8 +151,9 @@ export default function AdminPlansPage() {
           <FigmaFormActions
             onCancel={() => {
               setEmail('');
-              setMaxTeams('360');
+              setMaxTeams('32');
               setPlanDays('60');
+              setPresetName('Liga');
             }}
             submitLabel="Liberar acesso"
             loading={unlock.isPending}
