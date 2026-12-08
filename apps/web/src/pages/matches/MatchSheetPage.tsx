@@ -15,6 +15,7 @@ import { TeamBadge } from '@/components/TeamBadge';
 import { LoadingState, Badge } from '@/design-system/components';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { getAuthRole } from '@/utils/auth';
+import { statusLabel } from '@/utils/labels';
 import api from '@/api/client';
 
 type Player = { id: string; number: number; name: string; position?: string };
@@ -179,7 +180,9 @@ export default function MatchSheetPage() {
             <span className="font-display text-2xl font-bold text-white/40">×</span>
             <TeamBadge name={awayTeam.name} shortName={awayTeam.shortName} shieldUrl={awayTeam.shieldUrl} size="lg" />
           </div>
-          <Badge variant={status === 'FINISHED' ? 'success' : 'secondary'}>{status}</Badge>
+          <Badge variant={status === 'FINISHED' ? 'success' : 'secondary'}>
+            {statusLabel(status as 'SCHEDULED' | 'LIVE' | 'FINISHED' | 'CANCELLED')}
+          </Badge>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
@@ -227,7 +230,7 @@ export default function MatchSheetPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         {([homeTeam, awayTeam] as TeamSide[]).map((team) => (
           <FigmaPanel key={team.id} className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
+            <div className="space-y-3">
               <TeamBadge name={team.name} shortName={team.shortName} shieldUrl={team.shieldUrl} />
               {canEdit && (
                 <div className="flex flex-wrap gap-1">
@@ -269,7 +272,7 @@ export default function MatchSheetPage() {
               const roster = playersByTeam.get(ev.teamId) || [];
               const teamName = ev.teamId === homeTeam.id ? homeTeam.name : awayTeam.name;
               return (
-                <div key={ev.key} className="grid gap-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:grid-cols-[120px_1fr_90px_auto] sm:items-end">
+                <div key={ev.key} className="grid gap-2 rounded-xl border border-white/10 bg-black/20 p-3 sm:grid-cols-[minmax(140px,0.9fr)_1.4fr_90px_auto] sm:items-end">
                   <FigmaFormField label="Tipo">
                     <FigmaSelect
                       value={ev.type}
