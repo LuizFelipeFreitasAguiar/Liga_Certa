@@ -20,17 +20,19 @@ export function LigaLogo({
     <>
       <img
         src="/logo.png"
-        alt="Liga Certa"
-        className={cn('h-10 w-auto object-contain sm:h-12', imageClassName)}
+        alt={showText ? '' : 'Liga Certa'}
+        className={cn(
+          'h-10 w-auto bg-transparent object-contain object-left drop-shadow-[0_2px_10px_rgba(7,147,255,0.28)] sm:h-12',
+          imageClassName,
+        )}
       />
       {showText && (
-        <span className={cn('font-display text-xl font-semibold text-white', textClassName)}>
+        <span className={cn('font-display text-xl font-semibold tracking-tight text-white', textClassName)}>
           Liga Certa
         </span>
       )}
     </>
   );
-
   return (
     <Link to={to} className={cn('inline-flex items-center gap-3', className)}>
       {content}
