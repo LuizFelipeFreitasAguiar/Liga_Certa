@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { ClipboardList } from 'lucide-react';
 import { FigmaBadge, FigmaEmptyPanel, FigmaErrorBanner, FigmaPanel, FigmaRowActions } from '@/components/layout/FigmaAppUI';
+import { TeamBadge } from '@/components/TeamBadge';
 import { LoadingState } from '@/design-system/components';
 import { useDeleteItem } from '@/hooks/useDeleteItem';
 import { statusLabel } from '@/utils/labels';
@@ -60,22 +61,26 @@ export default function ChampionshipMatchesPage() {
               <FigmaPanel className="flex flex-col gap-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0 flex-1">
-                    <p className="font-display text-base font-semibold text-white sm:text-lg">
-                      {m.homeTeam?.name ?? 'Mandante'} <span className="text-white/40">×</span> {m.awayTeam?.name ?? 'Visitante'}
-                    </p>
-                    {canManage ? (
-                      <Link
-                        to={`/matches/${m.id}/edit?championshipId=${id}`}
-                        className="mt-2 inline-block font-display text-3xl font-bold text-white transition hover:text-liga-blue"
-                        title="Editar placar"
-                      >
-                        {m.homeScore ?? '-'} <span className="text-white/40">×</span> {m.awayScore ?? '-'}
-                      </Link>
-                    ) : (
-                      <p className="mt-2 font-display text-3xl font-bold text-white">
-                        {m.homeScore ?? '-'} <span className="text-white/40">×</span> {m.awayScore ?? '-'}
-                      </p>
-                    )}
+                    <div className="flex flex-wrap items-center gap-3">
+                      <TeamBadge
+                        name={m.homeTeam?.name ?? 'Mandante'}
+                        shortName={(m.homeTeam as { shortName?: string } | undefined)?.shortName}
+                        shieldUrl={(m.homeTeam as { shieldUrl?: string } | undefined)?.shieldUrl}
+                      />
+                      <span className="font-display text-white/40">×</span>
+                      <TeamBadge
+                        name={m.awayTeam?.name ?? 'Visitante'}
+                        shortName={(m.awayTeam as { shortName?: string } | undefined)?.shortName}
+                        shieldUrl={(m.awayTeam as { shieldUrl?: string } | undefined)?.shieldUrl}
+                      />
+                    </div>
+                    <Link
+                      to={`/matches/${m.id}/sheet`}
+                      className="mt-2 inline-block font-display text-3xl font-bold text-white transition hover:text-liga-blue"
+                      title="Controle de placar e estatísticas"
+                    >
+                      {m.homeScore ?? '-'} <span className="text-white/40">×</span> {m.awayScore ?? '-'}
+                    </Link>
                     <p className="mt-2 font-display text-sm text-white/60">
                       {new Date(m.scheduledAt).toLocaleString('pt-BR')}
                       {m.roundNumber != null ? ` · Rodada ${m.roundNumber}` : ''}

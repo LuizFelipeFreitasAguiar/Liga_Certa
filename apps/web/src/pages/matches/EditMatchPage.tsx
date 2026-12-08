@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppPageHeader } from '@/layouts/AppLayout';
+import { Link } from 'react-router-dom';
 import {
   FigmaPanel,
   FigmaFormField,
@@ -13,20 +14,26 @@ import {
   FigmaFormActions,
   FigmaErrorBanner,
 } from '@/components/layout/FigmaAppUI';
+import { TeamPicker } from '@/components/TeamBadge';
 import { LoadingState } from '@/design-system/components';
 import api from '@/api/client';
 import type { Team } from '@/types';
 
-const schema = z.object({
-  championshipId: z.string().uuid().optional(),
-  homeTeamId: z.string().uuid(),
-  awayTeamId: z.string().uuid(),
-  scheduledAt: z.string().min(1),
-  roundNumber: z.coerce.number().int().min(1).optional(),
-  homeScore: z.coerce.number().int().min(0).optional(),
-  awayScore: z.coerce.number().int().min(0).optional(),
-  status: z.enum(['SCHEDULED', 'LIVE', 'FINISHED', 'CANCELLED']),
-});
+const schema = z
+  .object({
+    championshipId: z.string().uuid().optional(),
+    homeTeamId: z.string().uuid(),
+    awayTeamId: z.string().uuid(),
+    scheduledAt: z.string().min(1),
+    roundNumber: z.coerce.number().int().min(1).optional(),
+    homeScore: z.coerce.number().int().min(0).optional(),
+    awayScore: z.coerce.number().int().min(0).optional(),
+    status: z.enum(['SCHEDULED', 'LIVE', 'FINISHED', 'CANCELLED']),
+  })
+  .refine((d) => d.homeTeamId !== d.awayTeamId, {
+    message: 'Mandante e visitante devem ser times diferentes',
+    path: ['awayTeamId'],
+  });
 
 type FormData = z.infer<typeof schema>;
 
@@ -43,11 +50,13 @@ export default function EditMatchPage() {
     enabled: !!id,
   });
 
-  const { register, handleSubmit, reset, control, setValue, formState: { errors } } = useForm<FormData>({
+  const { register, handleSubmit, reset, control, setValue, watch, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
   });
 
   const championshipId = useWatch({ control, name: 'championshipId' });
+  const homeTeamId = watch('homeTeamId');
+  const awayTeamId = watch('awayTeamId');
 
   const { data: teams } = useQuery({
     queryKey: ['teams', championshipId || 'all'],
@@ -130,22 +139,31 @@ export default function EditMatchPage() {
           <FigmaFormField label="Rodada" error={errors.roundNumber?.message}>
             <FigmaInput type="number" min={1} inputMode="numeric" {...register('roundNumber')} />
           </FigmaFormField>
-          <FigmaFormField label="Mandante" error={errors.homeTeamId?.message}>
-            <FigmaSelect {...register('homeTeamId')}>
-              <option value="">Selecione...</option>
-              {filteredTeams.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </FigmaSelect>
-          </FigmaFormField>
-          <FigmaFormField label="Visitante" error={errors.awayTeamId?.message}>
-            <FigmaSelect {...register('awayTeamId')}>
-              <option value="">Selecione...</option>
-              {filteredTeams.map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </FigmaSelect>
-          </FigmaFormField>
+          <input type="hidden" {...register('homeTeamId')} />
+          <input type="hidden" {...register('awayTeamId')} />
+          <TeamPicker
+            label="Mandante"
+            teams={filteredTeams}
+            value={homeTeamId}
+            excludeId={awayTeamId}
+            onChange={(tid) => setValue('homeTeamId', tid, { shouldValidate: true })}
+            error={errors.homeTeamId?.message}
+          />
+          <TeamPicker
+            label="Visitante"
+            teams={filteredTeams}
+            value={awayTeamId}
+            excludeId={homeTeamId}
+            onChange={(tid) => setValue('awayTeamId', tid, { shouldValidate: true })}
+            error={errors.awayTeamId?.message}
+          />
+          <p className="font-display text-sm text-white/60">
+            Para gols, assistências e cartões use a{' '}
+            <Link to={`/matches/${id}/sheet`} className="text-liga-blue hover:underline">
+              súmula / controle da partida
+            </Link>
+            .
+          </p>
           <FigmaFormField label="Data e hora" error={errors.scheduledAt?.message}>
             <FigmaInput type="datetime-local" {...register('scheduledAt')} />
           </FigmaFormField>

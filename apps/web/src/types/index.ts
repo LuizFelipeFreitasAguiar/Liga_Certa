@@ -83,8 +83,8 @@ export interface Match {
   roundNumber?: number;
   championshipId?: string;
   matchSheet?: MatchSheet;
-  homeTeam?: { id: string; name: string; championshipId?: string };
-  awayTeam?: { id: string; name: string; championshipId?: string };
+  homeTeam?: { id: string; name: string; shortName?: string; shieldUrl?: string; championshipId?: string };
+  awayTeam?: { id: string; name: string; shortName?: string; shieldUrl?: string; championshipId?: string };
 }
 
 export interface RoundReport {

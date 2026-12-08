@@ -28,7 +28,7 @@ export default function ChampionshipShell() {
     { to: `/championships/${id}`, end: true, label: 'Visão geral' },
     { to: `/championships/${id}/partidas`, label: 'Partidas' },
     { to: `/championships/${id}/classificacao`, label: 'Classificação' },
-    { to: `/championships/${id}/artilharia`, label: 'Artilharia' },
+    { to: `/championships/${id}/artilharia`, label: 'Atletas' },
     ...(canManage
       ? [
           { to: `/championships/${id}/estatisticas`, label: 'Estatísticas' },

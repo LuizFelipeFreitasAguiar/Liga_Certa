@@ -14,6 +14,24 @@ let schemaReady: Promise<void> | null = null;
 async function ensureSchema(db: Sql) {
   // Time pode existir sem campeonato; vínculo fica em standings (+ championship_id opcional)
   await db`ALTER TABLE teams ALTER COLUMN championship_id DROP NOT NULL`.catch(() => undefined);
+  // Eventos da partida: gols, assistências e cartões (controle de premiação/suspensão)
+  await db`
+    CREATE TABLE IF NOT EXISTS match_events (
+      id TEXT PRIMARY KEY,
+      match_id TEXT NOT NULL,
+      team_id TEXT NOT NULL,
+      player_id TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      minute INT NOT NULL DEFAULT 0,
+      related_player_id TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      deleted_at TIMESTAMPTZ
+    )
+  `.catch(() => undefined);
+  await db`CREATE INDEX IF NOT EXISTS match_events_match_id_idx ON match_events (match_id)`.catch(() => undefined);
+  await db`CREATE INDEX IF NOT EXISTS match_events_player_id_idx ON match_events (player_id)`.catch(() => undefined);
+  await db`CREATE INDEX IF NOT EXISTS match_events_type_idx ON match_events (event_type)`.catch(() => undefined);
 }
 
 app.use('/api/*', async (c, next) => {
@@ -1025,8 +1043,8 @@ api.get('/matches', async (c) => {
     if (user.role === 'TEAM' && user.teamId) {
       const rows = await db`
         select m.*, r.number as round_number, r.championship_id,
-          json_build_object('id', ht.id, 'name', ht.name, 'championshipId', ht.championship_id) as home_team,
-          json_build_object('id', at.id, 'name', at.name, 'championshipId', at.championship_id) as away_team
+          json_build_object('id', ht.id, 'name', ht.name, 'shortName', ht.short_name, 'shieldUrl', ht.shield_url, 'championshipId', ht.championship_id) as home_team,
+          json_build_object('id', at.id, 'name', at.name, 'shortName', at.short_name, 'shieldUrl', at.shield_url, 'championshipId', at.championship_id) as away_team
         from matches m
         join rounds r on r.id = m.round_id
         join teams ht on ht.id = m.home_team_id
@@ -1066,8 +1084,8 @@ api.get('/matches', async (c) => {
     if (user.role === 'ORGANIZER') {
       const rows = await db`
         select m.*, r.number as round_number, r.championship_id,
-          json_build_object('id', ht.id, 'name', ht.name, 'championshipId', ht.championship_id) as home_team,
-          json_build_object('id', at.id, 'name', at.name, 'championshipId', at.championship_id) as away_team
+          json_build_object('id', ht.id, 'name', ht.name, 'shortName', ht.short_name, 'shieldUrl', ht.shield_url, 'championshipId', ht.championship_id) as home_team,
+          json_build_object('id', at.id, 'name', at.name, 'shortName', at.short_name, 'shieldUrl', at.shield_url, 'championshipId', at.championship_id) as away_team
         from matches m
         join rounds r on r.id = m.round_id
         join championships ch on ch.id = r.championship_id
@@ -1101,8 +1119,8 @@ api.get('/matches', async (c) => {
   const rows = championshipId
     ? await db`
         select m.*, r.number as round_number, r.championship_id,
-          json_build_object('id', ht.id, 'name', ht.name, 'championshipId', ht.championship_id) as home_team,
-          json_build_object('id', at.id, 'name', at.name, 'championshipId', at.championship_id) as away_team
+          json_build_object('id', ht.id, 'name', ht.name, 'shortName', ht.short_name, 'shieldUrl', ht.shield_url, 'championshipId', ht.championship_id) as home_team,
+          json_build_object('id', at.id, 'name', at.name, 'shortName', at.short_name, 'shieldUrl', at.shield_url, 'championshipId', at.championship_id) as away_team
         from matches m
         join rounds r on r.id = m.round_id
         join teams ht on ht.id = m.home_team_id
@@ -1113,8 +1131,8 @@ api.get('/matches', async (c) => {
       `
     : await db`
         select m.*, r.number as round_number, r.championship_id,
-          json_build_object('id', ht.id, 'name', ht.name, 'championshipId', ht.championship_id) as home_team,
-          json_build_object('id', at.id, 'name', at.name, 'championshipId', at.championship_id) as away_team
+          json_build_object('id', ht.id, 'name', ht.name, 'shortName', ht.short_name, 'shieldUrl', ht.shield_url, 'championshipId', ht.championship_id) as home_team,
+          json_build_object('id', at.id, 'name', at.name, 'shortName', at.short_name, 'shieldUrl', at.shield_url, 'championshipId', at.championship_id) as away_team
         from matches m
         join rounds r on r.id = m.round_id
         join teams ht on ht.id = m.home_team_id
@@ -1145,12 +1163,13 @@ api.get('/matches', async (c) => {
 api.get('/matches/:id', async (c) => {
   const db = c.get('sql');
   const rows = await db`
-    select m.*,
-      json_build_object('id', ht.id, 'name', ht.name) as home_team,
-      json_build_object('id', at.id, 'name', at.name) as away_team
+    select m.*, r.championship_id, r.number as round_number,
+      json_build_object('id', ht.id, 'name', ht.name, 'shortName', ht.short_name, 'shieldUrl', ht.shield_url) as home_team,
+      json_build_object('id', at.id, 'name', at.name, 'shortName', at.short_name, 'shieldUrl', at.shield_url) as away_team
     from matches m
     join teams ht on ht.id = m.home_team_id
     join teams at on at.id = m.away_team_id
+    join rounds r on r.id = m.round_id
     where m.id = ${c.req.param('id')} and m.deleted_at is null
   `;
   if (!rows.length) return c.json(null, 404);
@@ -1164,6 +1183,8 @@ api.get('/matches/:id', async (c) => {
     status: m.status,
     scheduledAt: m.scheduled_at,
     roundId: m.round_id,
+    roundNumber: m.round_number,
+    championshipId: m.championship_id,
     homeTeam: m.home_team,
     awayTeam: m.away_team,
   });
@@ -1186,6 +1207,9 @@ api.post('/matches', async (c) => {
   const user = c.get('user');
   const ownerErr = await assertChampionshipOwner(db, user, body.championshipId);
   if (ownerErr) return c.json(ownerErr, 403);
+  if (body.homeTeamId === body.awayTeamId) {
+    return c.json({ message: 'Mandante e visitante devem ser times diferentes.' }, 400);
+  }
   const homeOk = await teamInChampionship(db, body.homeTeamId, body.championshipId);
   const awayOk = await teamInChampionship(db, body.awayTeamId, body.championshipId);
   if (!homeOk || !awayOk) {
@@ -1233,6 +1257,11 @@ api.patch('/matches/:id', async (c) => {
   const ownerErr = await assertChampionshipOwner(db, user, String(existing[0].championship_id));
   if (ownerErr) return c.json(ownerErr, 403);
   const champId = String(existing[0].championship_id);
+  const nextHome = (body.homeTeamId as string) || String(existing[0].home_team_id);
+  const nextAway = (body.awayTeamId as string) || String(existing[0].away_team_id);
+  if (nextHome === nextAway) {
+    return c.json({ message: 'Mandante e visitante devem ser times diferentes.' }, 400);
+  }
   if (body.homeTeamId) {
     if (!(await teamInChampionship(db, body.homeTeamId as string, champId))) {
       return c.json({ message: 'Mandante deve ser deste campeonato.' }, 400);
@@ -1282,12 +1311,12 @@ api.get('/matches/:id/sheet', async (c) => {
   const id = c.req.param('id');
   const rows = await db`
     select m.*,
-      json_build_object('id', ht.id, 'name', ht.name, 'players',
-        (select coalesce(json_agg(json_build_object('id', p.id, 'number', p.number, 'name', p.name) order by p.number), '[]')
+      json_build_object('id', ht.id, 'name', ht.name, 'shortName', ht.short_name, 'shieldUrl', ht.shield_url, 'players',
+        (select coalesce(json_agg(json_build_object('id', p.id, 'number', p.number, 'name', p.name, 'position', p.position) order by p.number), '[]')
          from players p where p.team_id = ht.id and p.deleted_at is null)
       ) as home_team,
-      json_build_object('id', at.id, 'name', at.name, 'players',
-        (select coalesce(json_agg(json_build_object('id', p.id, 'number', p.number, 'name', p.name) order by p.number), '[]')
+      json_build_object('id', at.id, 'name', at.name, 'shortName', at.short_name, 'shieldUrl', at.shield_url, 'players',
+        (select coalesce(json_agg(json_build_object('id', p.id, 'number', p.number, 'name', p.name, 'position', p.position) order by p.number), '[]')
          from players p where p.team_id = at.id and p.deleted_at is null)
       ) as away_team,
       json_build_object('id', r.id, 'number', r.number, 'championshipId', r.championship_id) as round
@@ -1305,6 +1334,16 @@ api.get('/matches/:id/sheet', async (c) => {
     await db`insert into match_sheets (id, match_id, created_at, updated_at) values (${sid}, ${id}, ${now}, ${now})`;
     sheets = await db`select * from match_sheets where id = ${sid}`;
   }
+  const events = await db`
+    select e.*,
+      json_build_object('id', p.id, 'name', p.name, 'number', p.number) as player,
+      case when ap.id is null then null else json_build_object('id', ap.id, 'name', ap.name, 'number', ap.number) end as related_player
+    from match_events e
+    join players p on p.id = e.player_id
+    left join players ap on ap.id = e.related_player_id
+    where e.match_id = ${id} and e.deleted_at is null
+    order by e.minute asc, e.created_at asc
+  `;
   const goals = await db`
     select g.*, json_build_object('id', p.id, 'name', p.name) as player
     from goals g join players p on p.id = g.player_id
@@ -1313,6 +1352,8 @@ api.get('/matches/:id/sheet', async (c) => {
   const m = rows[0];
   return c.json({
     id: m.id,
+    homeTeamId: m.home_team_id,
+    awayTeamId: m.away_team_id,
     homeScore: m.home_score,
     awayScore: m.away_score,
     status: m.status,
@@ -1322,23 +1363,115 @@ api.get('/matches/:id/sheet', async (c) => {
     homeTeam: m.home_team,
     awayTeam: m.away_team,
     round: m.round,
+    events: events.map((e) => ({
+      id: e.id,
+      type: e.event_type,
+      minute: e.minute,
+      teamId: e.team_id,
+      playerId: e.player_id,
+      relatedPlayerId: e.related_player_id,
+      player: e.player,
+      relatedPlayer: e.related_player,
+    })),
     goals,
     sheet: sheets[0],
   });
 });
 
 api.patch('/matches/:id/sheet', async (c) => {
-  const body = await c.req.json<{ notes?: string }>();
+  const user = c.get('user');
+  const denied = requireOrg(c);
+  if (denied) return denied;
+  const body = await c.req.json<{
+    notes?: string;
+    homeScore?: number | null;
+    awayScore?: number | null;
+    status?: string;
+    events?: Array<{
+      type: string;
+      teamId: string;
+      playerId: string;
+      minute?: number;
+      relatedPlayerId?: string | null;
+    }>;
+  }>();
   const db = c.get('sql');
   const id = c.req.param('id');
-  const now = new Date().toISOString();
-  await db`
-    insert into match_sheets (id, match_id, notes, created_at, updated_at)
-    values (${uuid()}, ${id}, ${body.notes ?? null}, ${now}, ${now})
-    on conflict (match_id) do update set notes = ${body.notes ?? null}, updated_at = ${now}
+  const existing = await db`
+    select m.*, r.championship_id
+    from matches m join rounds r on r.id = m.round_id
+    where m.id = ${id} and m.deleted_at is null
+    limit 1
   `;
+  if (!existing.length) return c.json({ message: 'Partida não encontrada' }, 404);
+  const ownerErr = await assertChampionshipOwner(db, user, String(existing[0].championship_id));
+  if (ownerErr) return c.json(ownerErr, 403);
+
+  const now = new Date().toISOString();
+  const champId = String(existing[0].championship_id);
+
+  if (Array.isArray(body.events)) {
+    const allowed = new Set(['GOAL', 'ASSIST', 'YELLOW', 'RED']);
+    for (const ev of body.events) {
+      if (!allowed.has(String(ev.type || '').toUpperCase())) {
+        return c.json({ message: `Tipo de evento inválido: ${ev.type}` }, 400);
+      }
+      if (![existing[0].home_team_id, existing[0].away_team_id].includes(ev.teamId)) {
+        return c.json({ message: 'Evento deve ser de um dos times da partida.' }, 400);
+      }
+    }
+    await db`update match_events set deleted_at = ${now}, updated_at = ${now} where match_id = ${id} and deleted_at is null`;
+    await db`update goals set deleted_at = ${now}, updated_at = ${now} where match_id = ${id} and deleted_at is null`;
+    for (const ev of body.events) {
+      const type = String(ev.type).toUpperCase();
+      const minute = Number(ev.minute ?? 0);
+      const related =
+        type === 'GOAL' && ev.relatedPlayerId && ev.relatedPlayerId !== ev.playerId
+          ? ev.relatedPlayerId
+          : null;
+      const eid = uuid();
+      await db`
+        insert into match_events (id, match_id, team_id, player_id, event_type, minute, related_player_id, created_at, updated_at)
+        values (${eid}, ${id}, ${ev.teamId}, ${ev.playerId}, ${type}, ${minute}, ${related}, ${now}, ${now})
+      `;
+      if (type === 'GOAL') {
+        await db`
+          insert into goals (id, minute, player_id, match_id, created_at, updated_at)
+          values (${uuid()}, ${minute}, ${ev.playerId}, ${id}, ${now}, ${now})
+        `;
+      }
+    }
+  }
+
+  const nextStatus =
+    body.status ||
+    (body.homeScore != null && body.awayScore != null ? 'FINISHED' : null);
+
+  await db`
+    update matches set
+      home_score = coalesce(${body.homeScore ?? null}, home_score),
+      away_score = coalesce(${body.awayScore ?? null}, away_score),
+      status = coalesce(${nextStatus}::"MatchStatus", status),
+      updated_at = ${now}
+    where id = ${id}
+  `;
+
+  const eventsJson = Array.isArray(body.events) ? JSON.stringify(body.events) : null;
+  await db`
+    insert into match_sheets (id, match_id, notes, events_json, created_at, updated_at)
+    values (${uuid()}, ${id}, ${body.notes ?? null}, ${eventsJson}, ${now}, ${now})
+    on conflict (match_id) do update set
+      notes = coalesce(${body.notes ?? null}, match_sheets.notes),
+      events_json = coalesce(${eventsJson}, match_sheets.events_json),
+      updated_at = ${now}
+  `;
+
+  if (nextStatus === 'FINISHED' || body.homeScore != null || body.awayScore != null || Array.isArray(body.events)) {
+    await recalculateStandings(db, champId);
+  }
+
   const sheets = await db`select * from match_sheets where match_id = ${id} limit 1`;
-  return c.json(sheets[0]);
+  return c.json({ message: 'Súmula salva.', sheet: sheets[0] });
 });
 
 // ---- Standings / stats / rounds / reports ----
@@ -1469,30 +1602,196 @@ api.get('/statistics/dashboard', async (c) => {
 api.get('/statistics/top-scorers', async (c) => {
   const db = c.get('sql');
   const championshipId = c.req.query('championshipId');
+  if (championshipId) {
+    const fromEvents = await db`
+      select p.id as player_id, p.name as player_name, t.name as team_name, t.shield_url as team_shield,
+        count(e.id)::int as goals
+      from match_events e
+      join players p on p.id = e.player_id
+      join teams t on t.id = e.team_id
+      join matches m on m.id = e.match_id
+      join rounds r on r.id = m.round_id
+      where e.deleted_at is null and e.event_type = 'GOAL' and r.championship_id = ${championshipId}
+      group by p.id, p.name, t.name, t.shield_url
+      order by goals desc
+      limit 50
+    `;
+    if (fromEvents.length) return c.json(fromEvents);
+  }
   const rows = championshipId
     ? await db`
-        select p.id as player_id, p.name as player_name, t.name as team_name, count(g.id)::int as goals
+        select p.id as player_id, p.name as player_name, t.name as team_name, t.shield_url as team_shield,
+          count(g.id)::int as goals
         from goals g
         join players p on p.id = g.player_id
         join teams t on t.id = p.team_id
         join matches m on m.id = g.match_id
         join rounds r on r.id = m.round_id
         where g.deleted_at is null and r.championship_id = ${championshipId}
-        group by p.id, p.name, t.name
+        group by p.id, p.name, t.name, t.shield_url
         order by goals desc
         limit 50
       `
     : await db`
-        select p.id as player_id, p.name as player_name, t.name as team_name, count(g.id)::int as goals
+        select p.id as player_id, p.name as player_name, t.name as team_name, t.shield_url as team_shield,
+          count(g.id)::int as goals
         from goals g
         join players p on p.id = g.player_id
         join teams t on t.id = p.team_id
         where g.deleted_at is null
-        group by p.id, p.name, t.name
+        group by p.id, p.name, t.name, t.shield_url
         order by goals desc
         limit 50
       `;
   return c.json(rows);
+});
+
+api.get('/statistics/player-stats', async (c) => {
+  const db = c.get('sql');
+  const championshipId = c.req.query('championshipId');
+  if (!championshipId) return c.json({ goals: [], assists: [], yellowCards: [], redCards: [] });
+
+  const goals = await db`
+    select p.id as "playerId", p.name as "playerName", p.number as "playerNumber",
+      t.id as "teamId", t.name as "teamName", t.short_name as "teamShortName", t.shield_url as "teamShield",
+      count(e.id)::int as total
+    from match_events e
+    join players p on p.id = e.player_id
+    join teams t on t.id = e.team_id
+    join matches m on m.id = e.match_id
+    join rounds r on r.id = m.round_id
+    where e.deleted_at is null and e.event_type = 'GOAL' and r.championship_id = ${championshipId}
+    group by p.id, p.name, p.number, t.id, t.name, t.short_name, t.shield_url
+    order by total desc, p.name asc
+    limit 100
+  `;
+  // Assistências: eventos ASSIST + assistência marcada no gol (related_player_id)
+  const assists = await db`
+    select p.id as "playerId", p.name as "playerName", p.number as "playerNumber",
+      t.id as "teamId", t.name as "teamName", t.short_name as "teamShortName", t.shield_url as "teamShield",
+      count(*)::int as total
+    from (
+      select e.player_id, e.team_id
+      from match_events e
+      join matches m on m.id = e.match_id
+      join rounds r on r.id = m.round_id
+      where e.deleted_at is null and e.event_type = 'ASSIST' and r.championship_id = ${championshipId}
+      union all
+      select e.related_player_id as player_id, e.team_id
+      from match_events e
+      join matches m on m.id = e.match_id
+      join rounds r on r.id = m.round_id
+      where e.deleted_at is null and e.event_type = 'GOAL'
+        and e.related_player_id is not null and r.championship_id = ${championshipId}
+    ) a
+    join players p on p.id = a.player_id
+    join teams t on t.id = a.team_id
+    group by p.id, p.name, p.number, t.id, t.name, t.short_name, t.shield_url
+    order by total desc, p.name asc
+    limit 100
+  `;
+  const yellowCards = await db`
+    select p.id as "playerId", p.name as "playerName", p.number as "playerNumber",
+      t.id as "teamId", t.name as "teamName", t.short_name as "teamShortName", t.shield_url as "teamShield",
+      count(e.id)::int as total
+    from match_events e
+    join players p on p.id = e.player_id
+    join teams t on t.id = e.team_id
+    join matches m on m.id = e.match_id
+    join rounds r on r.id = m.round_id
+    where e.deleted_at is null and e.event_type = 'YELLOW' and r.championship_id = ${championshipId}
+    group by p.id, p.name, p.number, t.id, t.name, t.short_name, t.shield_url
+    order by total desc, p.name asc
+    limit 100
+  `;
+  const redCards = await db`
+    select p.id as "playerId", p.name as "playerName", p.number as "playerNumber",
+      t.id as "teamId", t.name as "teamName", t.short_name as "teamShortName", t.shield_url as "teamShield",
+      count(e.id)::int as total
+    from match_events e
+    join players p on p.id = e.player_id
+    join teams t on t.id = e.team_id
+    join matches m on m.id = e.match_id
+    join rounds r on r.id = m.round_id
+    where e.deleted_at is null and e.event_type = 'RED' and r.championship_id = ${championshipId}
+    group by p.id, p.name, p.number, t.id, t.name, t.short_name, t.shield_url
+    order by total desc, p.name asc
+    limit 100
+  `;
+  return c.json({ goals, assists, yellowCards, redCards });
+});
+
+api.post('/championships/:id/draw-groups', async (c) => {
+  const denied = requireOrg(c);
+  if (denied) return denied;
+  const db = c.get('sql');
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const ownerErr = await assertChampionshipOwner(db, user, id);
+  if (ownerErr) return c.json(ownerErr, 403);
+  const body = await c.req.json<{ groupCount?: number }>().catch(() => ({} as { groupCount?: number }));
+
+  const champs = await db`select * from championships where id = ${id} and deleted_at is null limit 1`;
+  if (!champs.length) return c.json({ message: 'Campeonato não encontrado.' }, 404);
+
+  let groups = await db`
+    select * from groups where championship_id = ${id} and deleted_at is null order by name asc
+  `;
+  const wanted = Math.max(2, Math.min(16, Number(body.groupCount || champs[0].group_count || groups.length || 4)));
+  const now = new Date().toISOString();
+
+  if (groups.length < wanted) {
+    for (let i = groups.length; i < wanted; i++) {
+      await db`
+        insert into groups (id, name, championship_id, created_at, updated_at)
+        values (${uuid()}, ${`Grupo ${String.fromCharCode(65 + i)}`}, ${id}, ${now}, ${now})
+      `;
+    }
+    groups = await db`select * from groups where championship_id = ${id} and deleted_at is null order by name asc`;
+  }
+  groups = groups.slice(0, wanted);
+
+  const teams = await listTeamsInChampionship(db, id);
+  if (teams.length < 2) {
+    return c.json({ message: 'Cadastre ao menos 2 times para sortear os grupos.' }, 400);
+  }
+
+  // Fisher–Yates
+  const shuffled = [...teams];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+
+  await db`update teams set group_id = null, updated_at = ${now} where championship_id = ${id}`;
+  // Também limpa group_id de times vinculados só via standings
+  for (const t of teams) {
+    await db`update teams set group_id = null, updated_at = ${now} where id = ${t.id}`;
+  }
+
+  const result: Array<{ groupId: string; groupName: string; teams: Array<{ id: string; name: string; shieldUrl?: string | null }> }> =
+    groups.map((g) => ({
+      groupId: String(g.id),
+      groupName: String(g.name),
+      teams: [],
+    }));
+
+  for (let i = 0; i < shuffled.length; i++) {
+    const t = shuffled[i];
+    const g = groups[i % groups.length];
+    await db`update teams set group_id = ${g.id}, championship_id = coalesce(championship_id, ${id}), updated_at = ${now} where id = ${t.id}`;
+    result[i % groups.length].teams.push({
+      id: String(t.id),
+      name: String(t.name),
+      shieldUrl: (t.shield_url as string | null) ?? null,
+    });
+  }
+
+  return c.json({
+    message: 'Sorteio realizado.',
+    groupCount: groups.length,
+    groups: result,
+  });
 });
 
 api.get('/statistics', async (c) => {

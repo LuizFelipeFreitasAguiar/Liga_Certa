@@ -1,7 +1,9 @@
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { FigmaPanel, FigmaErrorBanner } from '@/components/layout/FigmaAppUI';
+import { FigmaPanel, FigmaErrorBanner, FigmaSuccessBanner, FigmaFormField, FigmaInput } from '@/components/layout/FigmaAppUI';
+import { TeamBadge } from '@/components/TeamBadge';
+import { getApiErrorMessage } from '@/utils/apiError';
 import { getAuthUser } from '@/utils/auth';
 import api from '@/api/client';
 import type { Championship, Team } from '@/types';
@@ -16,6 +18,9 @@ export default function ChampionshipOverview() {
   const [copied, setCopied] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [groupCount, setGroupCount] = useState(String(championship.groupCount || 4));
+  const [drawResult, setDrawResult] = useState<Array<{ groupName: string; teams: Array<{ id: string; name: string; shieldUrl?: string | null }> }> | null>(null);
 
   const { data: teams, isFetching } = useQuery({
     queryKey: ['teams', id],
@@ -40,9 +45,24 @@ export default function ChampionshipOverview() {
         queryClient.refetchQueries({ queryKey: ['teams', id] }),
       ]);
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      setErrorMsg(err.response?.data?.message || 'Não foi possível remover o time.');
+    onError: (err) => {
+      setErrorMsg(getApiErrorMessage(err, 'Não foi possível remover o time.'));
       setRemovingId(null);
+    },
+  });
+
+  const drawGroups = useMutation({
+    mutationFn: () =>
+      api.post(`/championships/${id}/draw-groups`, { groupCount: Number(groupCount) || 4 }),
+    onSuccess: async (res) => {
+      setErrorMsg('');
+      setSuccessMsg(res.data?.message || 'Sorteio realizado.');
+      setDrawResult(res.data?.groups || []);
+      await queryClient.invalidateQueries({ queryKey: ['teams', id] });
+    },
+    onError: (err) => {
+      setSuccessMsg('');
+      setErrorMsg(getApiErrorMessage(err, 'Falha no sorteio dos grupos.'));
     },
   });
 
@@ -82,6 +102,7 @@ export default function ChampionshipOverview() {
         </FigmaPanel>
       </div>
 
+      {successMsg && <FigmaSuccessBanner message={successMsg} />}
       {errorMsg && <FigmaErrorBanner message={errorMsg} />}
 
       {canManage && inviteCode && (
@@ -132,6 +153,55 @@ export default function ChampionshipOverview() {
         </div>
       )}
 
+      {canManage && (
+        <FigmaPanel className="space-y-4">
+          <h2 className="font-display text-lg font-semibold text-white">Sorteio de grupos</h2>
+          <p className="font-display text-sm text-white/60">
+            Embaralha os times e distribui nos grupos (A, B, C…). Pode repetir o sorteio.
+          </p>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-36">
+              <FigmaFormField label="Qtd. de grupos">
+                <FigmaInput
+                  type="number"
+                  min={2}
+                  max={16}
+                  value={groupCount}
+                  onChange={(e) => setGroupCount(e.target.value)}
+                />
+              </FigmaFormField>
+            </div>
+            <button
+              type="button"
+              disabled={drawGroups.isPending || (teams?.length || 0) < 2}
+              onClick={() => {
+                if (!confirm('Sortear grupos agora? A distribuição atual será substituída.')) return;
+                drawGroups.mutate();
+              }}
+              className="liga-btn-primary disabled:opacity-60"
+            >
+              {drawGroups.isPending ? 'Sorteando…' : 'Sortear grupos'}
+            </button>
+          </div>
+          {drawResult && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {drawResult.map((g) => (
+                <div key={g.groupName} className="rounded-xl border border-white/10 bg-black/20 p-4">
+                  <p className="font-display font-semibold text-liga-blue">{g.groupName}</p>
+                  <ul className="mt-3 space-y-2">
+                    {g.teams.map((t) => (
+                      <li key={t.id}>
+                        <TeamBadge name={t.name} shieldUrl={t.shieldUrl} size="sm" />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          )}
+        </FigmaPanel>
+      )}
+
       <div>
         <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
           <h2 className="font-display text-xl font-semibold text-white">Times deste torneio</h2>
@@ -152,7 +222,7 @@ export default function ChampionshipOverview() {
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {teams.map((t) => (
               <article key={t.id} className="liga-card-championship">
-                <h3 className="font-display text-xl font-semibold text-white">{t.name}</h3>
+                <TeamBadge name={t.name} shortName={t.shortName} shieldUrl={t.shieldUrl} size="lg" />
                 <p className="mt-2 font-display text-sm font-semibold text-liga-blue-dark">{t.shortName}</p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   {(canManage || user?.teamId === t.id) && (

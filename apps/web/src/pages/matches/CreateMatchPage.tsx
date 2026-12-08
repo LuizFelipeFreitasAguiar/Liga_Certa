@@ -13,6 +13,7 @@ import {
   FigmaErrorBanner,
   FigmaSuccessBanner,
 } from '@/components/layout/FigmaAppUI';
+import { TeamBadge, TeamPicker } from '@/components/TeamBadge';
 import { getApiErrorMessage } from '@/utils/apiError';
 import api from '@/api/client';
 import type { Championship, Team } from '@/types';
@@ -70,6 +71,12 @@ export default function CreateMatchPage() {
     if (championshipId) setValue('championshipId', championshipId);
   }, [championshipId, setValue]);
 
+  useEffect(() => {
+    if (homeTeamId && awayTeamId && homeTeamId === awayTeamId) {
+      setValue('awayTeamId', '' as FormData['awayTeamId']);
+    }
+  }, [homeTeamId, awayTeamId, setValue]);
+
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
@@ -80,16 +87,19 @@ export default function CreateMatchPage() {
         scheduledAt: new Date(data.scheduledAt).toISOString(),
         roundNumber: data.roundNumber ?? 1,
       }),
-    onSuccess: async () => {
+    onSuccess: async (res) => {
       setErrorMsg('');
-      setSuccessMsg('Partida salva com sucesso!');
+      setSuccessMsg('Partida salva! Abrindo controle de placar…');
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['matches', championshipId] }),
         queryClient.invalidateQueries({ queryKey: ['standings', championshipId] }),
         queryClient.invalidateQueries({ queryKey: ['rounds', championshipId] }),
-        queryClient.refetchQueries({ queryKey: ['matches', championshipId] }),
       ]);
-      setTimeout(() => navigate(`/championships/${championshipId}/partidas`), 500);
+      const matchId = res.data?.id;
+      setTimeout(
+        () => navigate(matchId ? `/matches/${matchId}/sheet` : `/championships/${championshipId}/partidas`),
+        500,
+      );
     },
     onError: (err) => {
       setSuccessMsg('');
@@ -110,8 +120,8 @@ export default function CreateMatchPage() {
 
   if (champError) return <FigmaErrorBanner message="Torneio não encontrado." />;
 
-  const homeName = teams?.find((t) => t.id === homeTeamId)?.name;
-  const awayName = teams?.find((t) => t.id === awayTeamId)?.name;
+  const home = teams?.find((t) => t.id === homeTeamId);
+  const away = teams?.find((t) => t.id === awayTeamId);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -119,7 +129,7 @@ export default function CreateMatchPage() {
         ← Partidas de {championship?.name || 'torneio'}
       </Link>
       <h1 className="mt-3 font-display text-3xl font-semibold text-white">Nova partida</h1>
-      <p className="mt-1 font-display text-white/60">Só times deste campeonato. Placares atualizam a tabela na hora.</p>
+      <p className="mt-1 font-display text-white/60">Times diferentes. Depois lance gols, assistências e cartões na súmula.</p>
       {successMsg && <div className="mt-4"><FigmaSuccessBanner message={successMsg} /></div>}
       {errorMsg && <div className="mt-4"><FigmaErrorBanner message={errorMsg} /></div>}
 
@@ -131,6 +141,8 @@ export default function CreateMatchPage() {
         className="mt-8 space-y-6"
       >
         <input type="hidden" {...register('championshipId')} />
+        <input type="hidden" {...register('homeTeamId')} />
+        <input type="hidden" {...register('awayTeamId')} />
 
         <FigmaPanel className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-3">
@@ -144,30 +156,29 @@ export default function CreateMatchPage() {
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-end">
-            <FigmaFormField label="Mandante" error={errors.homeTeamId?.message}>
-              <FigmaSelect {...register('homeTeamId')}>
-                <option value="">Selecione...</option>
-                {(teams ?? []).map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </FigmaSelect>
-            </FigmaFormField>
-            <p className="hidden pb-3 text-center font-display text-2xl font-bold text-white/40 sm:block">×</p>
-            <FigmaFormField label="Visitante" error={errors.awayTeamId?.message}>
-              <FigmaSelect {...register('awayTeamId')}>
-                <option value="">Selecione...</option>
-                {(teams ?? []).map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
-              </FigmaSelect>
-            </FigmaFormField>
-          </div>
+          <TeamPicker
+            label="Mandante"
+            teams={teams || []}
+            value={homeTeamId}
+            onChange={(id) => setValue('homeTeamId', id, { shouldValidate: true })}
+            excludeId={awayTeamId}
+            error={errors.homeTeamId?.message}
+          />
+          <TeamPicker
+            label="Visitante"
+            teams={teams || []}
+            value={awayTeamId}
+            onChange={(id) => setValue('awayTeamId', id, { shouldValidate: true })}
+            excludeId={homeTeamId}
+            error={errors.awayTeamId?.message}
+          />
 
-          {(homeName || awayName) && (
-            <p className="rounded-xl bg-liga-blue/10 px-4 py-3 text-center font-display text-lg text-white">
-              {homeName || '—'} <span className="text-white/40">×</span> {awayName || '—'}
-            </p>
+          {(home || away) && (
+            <div className="flex flex-wrap items-center justify-center gap-4 rounded-xl bg-liga-blue/10 px-4 py-3">
+              {home ? <TeamBadge name={home.name} shortName={home.shortName} shieldUrl={home.shieldUrl} /> : <span className="text-white/40">—</span>}
+              <span className="font-display text-xl text-white/40">×</span>
+              {away ? <TeamBadge name={away.name} shortName={away.shortName} shieldUrl={away.shieldUrl} /> : <span className="text-white/40">—</span>}
+            </div>
           )}
 
           {!(teams?.length) && (
@@ -182,7 +193,7 @@ export default function CreateMatchPage() {
 
         <FigmaPanel className="space-y-4">
           <p className="font-display text-sm font-semibold uppercase tracking-wide text-white/60">
-            Placar (opcional)
+            Placar (opcional — detalhe na súmula)
           </p>
           <div className="grid grid-cols-2 gap-4">
             <FigmaFormField label="Gols mandante">
