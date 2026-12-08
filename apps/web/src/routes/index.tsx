@@ -11,7 +11,13 @@ const ForgotPasswordPage = lazy(() => import('@/pages/auth/ForgotPasswordPage'))
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const ChampionshipsPage = lazy(() => import('@/pages/championships/ChampionshipsPage'));
 const CreateChampionshipPage = lazy(() => import('@/pages/championships/CreateChampionshipPage'));
-const ChampionshipDetailPage = lazy(() => import('@/pages/championships/ChampionshipDetailPage'));
+const ChampionshipShell = lazy(() => import('@/pages/championships/ChampionshipShell'));
+const ChampionshipOverview = lazy(() => import('@/pages/championships/ChampionshipOverview'));
+const ChampionshipMatchesPage = lazy(() => import('@/pages/championships/ChampionshipMatchesPage'));
+const ChampionshipStandingsPage = lazy(() => import('@/pages/championships/ChampionshipStandingsPage'));
+const ChampionshipTopScorersPage = lazy(() => import('@/pages/championships/ChampionshipTopScorersPage'));
+const ChampionshipStatsPage = lazy(() => import('@/pages/championships/ChampionshipStatsPage'));
+const ChampionshipReportsPage = lazy(() => import('@/pages/championships/ChampionshipReportsPage'));
 const EditChampionshipPage = lazy(() => import('@/pages/championships/EditChampionshipPage'));
 const BracketPage = lazy(() => import('@/pages/championships/BracketPage'));
 const JoinChampionshipPage = lazy(() => import('@/pages/championships/JoinChampionshipPage'));
@@ -25,16 +31,11 @@ const EditPlayerPage = lazy(() => import('@/pages/players/EditPlayerPage'));
 const CoachesPage = lazy(() => import('@/pages/coaches/CoachesPage'));
 const CreateCoachPage = lazy(() => import('@/pages/coaches/CreateCoachPage'));
 const EditCoachPage = lazy(() => import('@/pages/coaches/EditCoachPage'));
-const MatchesPage = lazy(() => import('@/pages/matches/MatchesPage'));
 const CreateMatchPage = lazy(() => import('@/pages/matches/CreateMatchPage'));
 const EditMatchPage = lazy(() => import('@/pages/matches/EditMatchPage'));
 const MatchSheetPage = lazy(() => import('@/pages/matches/MatchSheetPage'));
-const ReportsPage = lazy(() => import('@/pages/reports/ReportsPage'));
-const StandingsPage = lazy(() => import('@/pages/standings/StandingsPage'));
 const EditStandingPage = lazy(() => import('@/pages/standings/EditStandingPage'));
-const TopScorersPage = lazy(() => import('@/pages/standings/TopScorersPage'));
 const EditGoalPage = lazy(() => import('@/pages/standings/EditGoalPage'));
-const StatisticsPage = lazy(() => import('@/pages/statistics/StatisticsPage'));
 const PublicPage = lazy(() => import('@/pages/public/PublicPage'));
 
 export const router = createBrowserRouter([
@@ -52,14 +53,7 @@ export const router = createBrowserRouter([
     ),
     children: [
       { path: '/dashboard', element: <DashboardPage /> },
-      {
-        path: '/championships',
-        element: (
-          <OrgOnly>
-            <ChampionshipsPage />
-          </OrgOnly>
-        ),
-      },
+      { path: '/championships', element: <ChampionshipsPage /> },
       {
         path: '/championships/new',
         element: (
@@ -85,20 +79,46 @@ export const router = createBrowserRouter([
         ),
       },
       {
-        path: '/championships/:id/bracket',
+        path: '/championships/:id/partidas/nova',
         element: (
           <OrgOnly>
-            <BracketPage />
+            <CreateMatchPage />
           </OrgOnly>
         ),
       },
       {
         path: '/championships/:id',
-        element: (
-          <OrgOnly>
-            <ChampionshipDetailPage />
-          </OrgOnly>
-        ),
+        element: <ChampionshipShell />,
+        children: [
+          { index: true, element: <ChampionshipOverview /> },
+          { path: 'partidas', element: <ChampionshipMatchesPage /> },
+          { path: 'classificacao', element: <ChampionshipStandingsPage /> },
+          { path: 'artilharia', element: <ChampionshipTopScorersPage /> },
+          {
+            path: 'estatisticas',
+            element: (
+              <OrgOnly>
+                <ChampionshipStatsPage />
+              </OrgOnly>
+            ),
+          },
+          {
+            path: 'chaveamento',
+            element: (
+              <OrgOnly>
+                <BracketPage />
+              </OrgOnly>
+            ),
+          },
+          {
+            path: 'relatorios',
+            element: (
+              <OrgOnly>
+                <ChampionshipReportsPage />
+              </OrgOnly>
+            ),
+          },
+        ],
       },
       {
         path: '/teams',
@@ -117,10 +137,7 @@ export const router = createBrowserRouter([
         ),
       },
       { path: '/meu-time', element: <TeamRedirect /> },
-      {
-        path: '/teams/:id/edit',
-        element: <EditTeamPage />,
-      },
+      { path: '/teams/:id/edit', element: <EditTeamPage /> },
       { path: '/teams/:id', element: <TeamManagementPage /> },
       { path: '/players', element: <PlayersPage /> },
       { path: '/players/new', element: <CreatePlayerPage /> },
@@ -128,15 +145,13 @@ export const router = createBrowserRouter([
       { path: '/coaches', element: <CoachesPage /> },
       { path: '/coaches/new', element: <CreateCoachPage /> },
       { path: '/coaches/:id/edit', element: <EditCoachPage /> },
-      { path: '/matches', element: <MatchesPage /> },
-      {
-        path: '/matches/new',
-        element: (
-          <OrgOnly>
-            <CreateMatchPage />
-          </OrgOnly>
-        ),
-      },
+      // Atalhos antigos → fluxo por torneio
+      { path: '/matches', element: <Navigate to="/championships" replace /> },
+      { path: '/matches/new', element: <Navigate to="/championships" replace /> },
+      { path: '/standings', element: <Navigate to="/championships" replace /> },
+      { path: '/top-scorers', element: <Navigate to="/championships" replace /> },
+      { path: '/statistics', element: <Navigate to="/championships" replace /> },
+      { path: '/reports', element: <Navigate to="/championships" replace /> },
       { path: '/matches/:id/sheet', element: <MatchSheetPage /> },
       {
         path: '/matches/:id/edit',
@@ -147,15 +162,6 @@ export const router = createBrowserRouter([
         ),
       },
       {
-        path: '/reports',
-        element: (
-          <OrgOnly>
-            <ReportsPage />
-          </OrgOnly>
-        ),
-      },
-      { path: '/standings', element: <StandingsPage /> },
-      {
         path: '/standings/:id/edit',
         element: (
           <OrgOnly>
@@ -163,20 +169,11 @@ export const router = createBrowserRouter([
           </OrgOnly>
         ),
       },
-      { path: '/top-scorers', element: <TopScorersPage /> },
       {
         path: '/goals/:id/edit',
         element: (
           <OrgOnly>
             <EditGoalPage />
-          </OrgOnly>
-        ),
-      },
-      {
-        path: '/statistics',
-        element: (
-          <OrgOnly>
-            <StatisticsPage />
           </OrgOnly>
         ),
       },

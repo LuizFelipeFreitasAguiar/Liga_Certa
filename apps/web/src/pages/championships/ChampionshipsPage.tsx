@@ -1,13 +1,17 @@
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { AppPageHeader } from '@/layouts/AppLayout';
-import { FigmaErrorBanner, FigmaEmptyPanel, FigmaListCard, FigmaRowActions } from '@/components/layout/FigmaAppUI';
+import { FigmaErrorBanner, FigmaEmptyPanel, FigmaListCard, FigmaPanel, FigmaRowActions } from '@/components/layout/FigmaAppUI';
 import { LoadingState } from '@/design-system/components';
 import { useDeleteItem } from '@/hooks/useDeleteItem';
+import { getAuthRole } from '@/utils/auth';
+import { isOrgRole, statusLabel } from '@/utils/labels';
 import api from '@/api/client';
 import type { Championship } from '@/types';
 
 export default function ChampionshipsPage() {
+  const canManage = isOrgRole(getAuthRole());
   const deleteMutation = useDeleteItem(['championships'], '/championships');
   const { data, isLoading, isError } = useQuery({
     queryKey: ['championships'],
@@ -19,20 +23,28 @@ export default function ChampionshipsPage() {
   return (
     <div>
       <AppPageHeader
-        title="Meus Campeonatos"
-        description="Crie e gerencie seus campeonatos esportivos."
-        actionTo="/championships/new"
-        actionLabel="Novo campeonato"
+        title={canManage ? 'Meus Campeonatos' : 'Meus Torneios'}
+        description={
+          canManage
+            ? 'Crie e gerencie seus campeonatos esportivos.'
+            : 'Torneios em que o seu time está participando.'
+        }
+        actionTo={canManage ? '/championships/new' : '/championships/join'}
+        actionLabel={canManage ? 'Novo campeonato' : 'Entrar com código'}
       />
       {isError && (
-        <FigmaErrorBanner message="Erro ao carregar campeonatos. Verifique se a API está rodando." />
+        <FigmaErrorBanner message="Erro ao carregar campeonatos. Tente novamente em instantes." />
       )}
       {!data?.length ? (
         <FigmaEmptyPanel
-          title="Nenhum campeonato"
-          description="Crie seu primeiro campeonato para começar."
-          actionLabel="Criar campeonato"
-          actionTo="/championships/new"
+          title={canManage ? 'Nenhum campeonato' : 'Você ainda não entrou em nenhum torneio'}
+          description={
+            canManage
+              ? 'Crie seu primeiro campeonato para começar.'
+              : 'Peça o código à organização e entre pelo botão abaixo.'
+          }
+          actionLabel={canManage ? 'Criar campeonato' : 'Entrar no torneio'}
+          actionTo={canManage ? '/championships/new' : '/championships/join'}
         />
       ) : (
         <div className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3">
@@ -41,22 +53,38 @@ export default function ChampionshipsPage() {
               <div className="space-y-3">
                 <FigmaListCard
                   title={c.name}
-                  subtitle={`Temporada ${c.season}`}
+                  subtitle={`Temporada ${c.season} · ${statusLabel(c.status)}`}
                   meta={
                     c.startDate && c.endDate
                       ? `${new Date(c.startDate).toLocaleDateString('pt-BR')} - ${new Date(c.endDate).toLocaleDateString('pt-BR')}`
-                      : 'Datas a definir'
+                      : statusLabel(c.format) || 'Datas a definir'
                   }
-                  actionLabel={`${c.status.toLowerCase()} · Gerenciar →`}
+                  actionLabel={canManage ? 'Gerenciar →' : 'Ver torneio →'}
                   actionTo={`/championships/${c.id}`}
                 />
-                <FigmaRowActions
-                  editTo={`/championships/${c.id}/edit`}
-                  onDelete={() => {
-                    if (confirm(`Excluir campeonato "${c.name}"?`)) deleteMutation.mutate(c.id);
-                  }}
-                  deleting={deleteMutation.isPending}
-                />
+                {canManage ? (
+                  <FigmaRowActions
+                    editTo={`/championships/${c.id}/edit`}
+                    onDelete={() => {
+                      if (confirm(`Excluir campeonato "${c.name}"?`)) deleteMutation.mutate(c.id);
+                    }}
+                    deleting={deleteMutation.isPending}
+                  />
+                ) : (
+                  <FigmaPanel className="!p-3">
+                    <div className="flex flex-wrap gap-2">
+                      <Link to={`/championships/${c.id}/partidas`} className="rounded-lg bg-white/10 px-3 py-1.5 font-display text-xs text-white hover:bg-white/20">
+                        Partidas
+                      </Link>
+                      <Link to={`/championships/${c.id}/classificacao`} className="rounded-lg bg-white/10 px-3 py-1.5 font-display text-xs text-white hover:bg-white/20">
+                        Classificação
+                      </Link>
+                      <Link to={`/meu-time`} className="rounded-lg bg-liga-blue/80 px-3 py-1.5 font-display text-xs text-white hover:bg-liga-blue">
+                        Meu time
+                      </Link>
+                    </div>
+                  </FigmaPanel>
+                )}
               </div>
             </motion.div>
           ))}

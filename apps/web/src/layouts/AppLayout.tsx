@@ -4,15 +4,11 @@ import {
   Trophy,
   Users,
   Shield,
-  Calendar,
-  BarChart3,
   LogOut,
   Menu,
   X,
   Plus,
-  TrendingUp,
   ClipboardList,
-  FileText,
   KeyRound,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -38,16 +34,12 @@ type NavItem = {
 const navItems: NavItem[] = [
   { to: '/dashboard', label: 'Início', icon: LayoutDashboard },
   { to: '/championships', label: 'Campeonatos', icon: Trophy, roles: ['ADMIN', 'ORGANIZER'] },
+  { to: '/championships', label: 'Meus torneios', icon: Trophy, roles: ['TEAM'] },
   { to: '/championships/join', label: 'Entrar no torneio', icon: KeyRound, roles: ['TEAM'] },
   { to: '/teams', label: 'Times', icon: Shield, roles: ['ADMIN', 'ORGANIZER'] },
   { to: '/meu-time', label: 'Meu time', icon: Shield, roles: ['TEAM'] },
   { to: '/players', label: 'Atletas', icon: Users },
   { to: '/coaches', label: 'Comissão', icon: ClipboardList },
-  { to: '/matches', label: 'Partidas', icon: Calendar },
-  { to: '/reports', label: 'Súmulas / Relatórios', icon: FileText, roles: ['ADMIN', 'ORGANIZER'] },
-  { to: '/standings', label: 'Classificação', icon: BarChart3 },
-  { to: '/top-scorers', label: 'Artilharia', icon: TrendingUp },
-  { to: '/statistics', label: 'Estatísticas', icon: BarChart3, roles: ['ADMIN', 'ORGANIZER'] },
 ];
 
 export function AppLayout() {

@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppPageHeader } from '@/layouts/AppLayout';
 import {
@@ -32,8 +32,10 @@ type FormData = z.infer<typeof schema>;
 
 export default function EditMatchPage() {
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const backChampionshipId = searchParams.get('championshipId');
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['match', id],
@@ -85,9 +87,11 @@ export default function EditMatchPage() {
         ...form,
         scheduledAt: new Date(form.scheduledAt).toISOString(),
       }),
-    onSuccess: () => {
+    onSuccess: (_res, vars) => {
       queryClient.invalidateQueries({ queryKey: ['matches'] });
-      navigate('/matches');
+      queryClient.invalidateQueries({ queryKey: ['standings'] });
+      const champId = backChampionshipId || vars.championshipId;
+      navigate(champId ? `/championships/${champId}/partidas` : '/championships');
     },
   });
 

@@ -263,9 +263,22 @@ api.get('/championships', async (c) => {
 
 api.get('/championships/:id', async (c) => {
   const db = c.get('sql');
-  const rows = await db`select * from championships where id = ${c.req.param('id')} and deleted_at is null limit 1`;
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const rows = await db`select * from championships where id = ${id} and deleted_at is null limit 1`;
   if (!rows.length) return c.json(null, 404);
   const r = rows[0];
+  if (user.role === 'TEAM') {
+    if (!user.teamId) return c.json({ message: 'Entre em um torneio primeiro.' }, 403);
+    const mine = await db`
+      select id from teams
+      where id = ${user.teamId} and championship_id = ${id} and deleted_at is null
+      limit 1
+    `;
+    if (!mine.length) return c.json({ message: 'Seu time não participa deste torneio.' }, 403);
+  } else if (user.role === 'ORGANIZER' && r.owner_id !== user.userId) {
+    return c.json({ message: 'Campeonato de outra organização.' }, 403);
+  }
   const invites = await db`
     select slug from invite_links
     where championship_id = ${r.id} and type = 'CHAMPIONSHIP'::"InviteLinkType"
@@ -282,7 +295,7 @@ api.get('/championships/:id', async (c) => {
     groupCount: r.group_count,
     startDate: r.start_date,
     endDate: r.end_date,
-    inviteSlug: invites[0]?.slug || null,
+    inviteSlug: user.role === 'TEAM' ? null : invites[0]?.slug || null,
   });
 });
 
@@ -983,16 +996,30 @@ api.get('/statistics/dashboard', async (c) => {
 
 api.get('/statistics/top-scorers', async (c) => {
   const db = c.get('sql');
-  const rows = await db`
-    select p.id as player_id, p.name as player_name, t.name as team_name, count(g.id)::int as goals
-    from goals g
-    join players p on p.id = g.player_id
-    join teams t on t.id = p.team_id
-    where g.deleted_at is null
-    group by p.id, p.name, t.name
-    order by goals desc
-    limit 50
-  `;
+  const championshipId = c.req.query('championshipId');
+  const rows = championshipId
+    ? await db`
+        select p.id as player_id, p.name as player_name, t.name as team_name, count(g.id)::int as goals
+        from goals g
+        join players p on p.id = g.player_id
+        join teams t on t.id = p.team_id
+        join matches m on m.id = g.match_id
+        join rounds r on r.id = m.round_id
+        where g.deleted_at is null and r.championship_id = ${championshipId}
+        group by p.id, p.name, t.name
+        order by goals desc
+        limit 50
+      `
+    : await db`
+        select p.id as player_id, p.name as player_name, t.name as team_name, count(g.id)::int as goals
+        from goals g
+        join players p on p.id = g.player_id
+        join teams t on t.id = p.team_id
+        where g.deleted_at is null
+        group by p.id, p.name, t.name
+        order by goals desc
+        limit 50
+      `;
   return c.json(rows);
 });
 

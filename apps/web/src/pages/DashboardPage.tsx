@@ -29,13 +29,13 @@ export default function DashboardPage() {
   const quickLinks = org
     ? [
         { to: '/championships/new', label: 'Criar campeonato', desc: 'Comece um novo torneio' },
-        { to: '/matches/new', label: 'Criar partida', desc: 'Agende confrontos' },
-        { to: '/standings', label: 'Classificação', desc: 'Tabela e placares' },
+        { to: '/championships', label: 'Abrir torneio', desc: 'Partidas, tabela e estatísticas' },
+        { to: '/teams', label: 'Times', desc: 'Cadastre equipes' },
       ]
     : [
+        { to: '/championships', label: 'Meus torneios', desc: 'Torneios em que você participa' },
         { to: '/championships/join', label: 'Entrar no torneio', desc: 'Use o código da organização' },
         { to: user?.teamId ? `/teams/${user.teamId}` : '/championships/join', label: 'Meu time', desc: 'Atletas e comissão' },
-        { to: '/matches', label: 'Ver partidas', desc: 'Agenda e resultados' },
       ];
 
   return (
