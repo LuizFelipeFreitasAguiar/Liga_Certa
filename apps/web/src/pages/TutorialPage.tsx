@@ -16,8 +16,8 @@ const stepsOrg = [
     to: '/championships/new',
   },
   {
-    title: '3. Incluir times',
-    body: 'Abra o campeonato e use Incluir time, ou compartilhe o código para o time entrar sozinho.',
+    title: '3. Incluir times (cota)',
+    body: 'Grátis: até 4 times. Para mais, assine pelo WhatsApp/e-mail — o admin libera a cota no seu e-mail. Contas de time são livres.',
     to: '/championships',
   },
   {

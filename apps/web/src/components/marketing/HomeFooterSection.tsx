@@ -1,11 +1,17 @@
 import { Link } from 'react-router-dom';
 import { isAuthenticated } from '@/utils/auth';
 import { LigaLogo } from '@/components/layout/LigaLogo';
+import {
+  CONTACT_EMAIL,
+  CONTACT_MAILTO,
+  CONTACT_WHATSAPP_DISPLAY,
+  CONTACT_WHATSAPP_URL,
+} from '@/utils/contact';
 
 export function HomeFooterSection() {
   const loggedIn = isAuthenticated();
   return (
-    <footer id="contato" className="relative overflow-hidden bg-liga-navy">
+    <footer className="relative overflow-hidden bg-liga-navy">
       <div className="px-6 py-16 lg:px-12">
         <div className="mx-auto grid max-w-7xl gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -19,17 +25,15 @@ export function HomeFooterSection() {
             <p className="font-display text-sm font-bold uppercase text-white/50">Menu</p>
             <ul className="mt-4 space-y-2 font-display text-white/80">
               <li><a href="#inicio" className="hover:text-white">Início</a></li>
-              <li><a href="#caracteristicas" className="hover:text-white">Características</a></li>
-              <li><a href="#campeonatos" className="hover:text-white">Campeonatos</a></li>
-              <li><Link to="/visitante" className="hover:text-white">Área do visitante</Link></li>
+              <li><a href="#planos" className="hover:text-white">Planos</a></li>
               <li><a href="#contato" className="hover:text-white">Fale conosco</a></li>
+              <li><Link to="/visitante" className="hover:text-white">Visitante</Link></li>
             </ul>
           </div>
 
           <div>
             <p className="font-display text-sm font-bold uppercase text-white/50">Utilidades</p>
             <ul className="mt-4 space-y-2 font-display text-white/80">
-              <li><a href="#campeonatos" className="hover:text-white">Ver competições</a></li>
               {loggedIn ? (
                 <li><Link to="/dashboard" className="hover:text-white">Minha conta</Link></li>
               ) : (
@@ -45,11 +49,11 @@ export function HomeFooterSection() {
             <p className="font-display text-sm font-bold uppercase text-white/50">Contatos</p>
             <ul className="mt-4 space-y-2 font-display text-white/80">
               <li>
-                <a href="mailto:suporte@ligacerta.com" className="hover:text-white">suporte@ligacerta.com</a>
+                <a href={CONTACT_MAILTO} className="hover:text-white">{CONTACT_EMAIL}</a>
               </li>
               <li>
-                <a href="https://wa.me/5500000000000" target="_blank" rel="noopener noreferrer" className="hover:text-white">
-                  Whatsapp
+                <a href={CONTACT_WHATSAPP_URL} target="_blank" rel="noopener noreferrer" className="hover:text-white">
+                  WhatsApp {CONTACT_WHATSAPP_DISPLAY}
                 </a>
               </li>
             </ul>

@@ -5,10 +5,9 @@ import { LigaLogo } from '@/components/layout/LigaLogo';
 
 const navLinks = [
   { href: '/#inicio', label: 'Início' },
-  { href: '/#caracteristicas', label: 'Características' },
-  { href: '/#campeonatos', label: 'Campeonatos' },
-  { href: '/visitante', label: 'Visitante' },
+  { href: '/#planos', label: 'Planos' },
   { href: '/#contato', label: 'Fale conosco' },
+  { href: '/visitante', label: 'Visitante' },
 ];
 
 interface MarketingHeaderProps {
@@ -30,7 +29,7 @@ export function MarketingHeader({ variant = 'transparent' }: MarketingHeaderProp
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-6">
         <LigaLogo imageClassName="h-11 sm:h-12" />
 
-        <nav className="hidden items-center gap-8 xl:flex">
+        <nav className="hidden items-center gap-8 lg:flex">
           {navLinks.map((link) => (
             <a key={link.label} href={link.href} className="liga-nav-link">
               {link.label}

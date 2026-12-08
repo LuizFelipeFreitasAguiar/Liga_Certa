@@ -29,6 +29,74 @@ function slugify(name: string, id: string) {
   return `${base}-${id.slice(0, 8)}`;
 }
 
+const FREE_TEAM_QUOTA = 4;
+
+async function countOwnerTeams(db: Sql, ownerId: string) {
+  const [row] = await db`
+    select count(*)::int as c
+    from teams t
+    join championships ch on ch.id = t.championship_id
+    where t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${ownerId}
+  `;
+  return Number(row?.c || 0);
+}
+
+async function getOwnerPlan(db: Sql, ownerId: string) {
+  const rows = await db`
+    select id, email, name, role, max_teams, plan_expires_at
+    from users where id = ${ownerId} and deleted_at is null limit 1
+  `;
+  if (!rows.length) return null;
+  const u = rows[0];
+  const role = String(u.role);
+  if (role === 'ADMIN') {
+    return {
+      ownerId,
+      email: String(u.email),
+      name: String(u.name),
+      role,
+      maxTeams: 9999,
+      planExpiresAt: null as string | null,
+      usedTeams: await countOwnerTeams(db, ownerId),
+      unlimited: true,
+      planActive: true,
+      effectiveMaxTeams: 9999,
+    };
+  }
+  const maxTeams = Number(u.max_teams ?? FREE_TEAM_QUOTA);
+  const expires = u.plan_expires_at ? new Date(String(u.plan_expires_at)) : null;
+  const expired = Boolean(expires && expires.getTime() < Date.now());
+  const effectiveMaxTeams = expired ? FREE_TEAM_QUOTA : maxTeams;
+  const usedTeams = await countOwnerTeams(db, ownerId);
+  return {
+    ownerId,
+    email: String(u.email),
+    name: String(u.name),
+    role,
+    maxTeams,
+    planExpiresAt: expires ? expires.toISOString() : null,
+    usedTeams,
+    unlimited: false,
+    planActive: !expired && maxTeams > FREE_TEAM_QUOTA,
+    effectiveMaxTeams,
+  };
+}
+
+async function assertOwnerCanAddTeam(db: Sql, ownerId: string) {
+  const plan = await getOwnerPlan(db, ownerId);
+  if (!plan) return { message: 'Organização não encontrada.' };
+  if (plan.unlimited) return null;
+  if (plan.usedTeams >= plan.effectiveMaxTeams) {
+    return {
+      message: `Limite de ${plan.effectiveMaxTeams} times atingido. Assine o plano pelo WhatsApp/e-mail para o admin liberar mais vagas.`,
+      code: 'TEAM_QUOTA_EXCEEDED',
+      usedTeams: plan.usedTeams,
+      maxTeams: plan.effectiveMaxTeams,
+    };
+  }
+  return null;
+}
+
 app.get('/api/health', (c) => c.json({ ok: true, service: 'liga-certa' }));
 
 // ---- Auth ----
@@ -41,18 +109,20 @@ app.post('/api/auth/register', async (c) => {
   const id = uuid();
   const passwordHash = await hashPassword(body.password);
   const now = new Date().toISOString();
+  // Organização começa no gratuito (4 times). Conta de time é livre.
+  const maxTeams = role === 'ORGANIZER' ? 4 : 0;
   await db`
-    insert into users (id, name, email, password_hash, role, team_id, created_at, updated_at)
-    values (${id}, ${body.name}, ${body.email}, ${passwordHash}, ${role}::"UserRole", ${body.teamId ?? null}, ${now}, ${now})
+    insert into users (id, name, email, password_hash, role, team_id, max_teams, created_at, updated_at)
+    values (${id}, ${body.name}, ${body.email}, ${passwordHash}, ${role}::"UserRole", ${body.teamId ?? null}, ${maxTeams}, ${now}, ${now})
   `;
-  return c.json({ id, email: body.email, name: body.name, role, teamId: body.teamId ?? null }, 201);
+  return c.json({ id, email: body.email, name: body.name, role, teamId: body.teamId ?? null, maxTeams }, 201);
 });
 
 app.post('/api/auth/login', async (c) => {
   const body = await c.req.json<{ email: string; password: string }>();
   const db = c.get('sql');
   const rows = await db`
-    select id, name, email, password_hash, role, team_id
+    select id, name, email, password_hash, role, team_id, max_teams, plan_expires_at
     from users where email = ${body.email} and deleted_at is null limit 1
   `;
   if (!rows.length) return c.json({ message: 'Credenciais inválidas' }, 401);
@@ -66,6 +136,9 @@ app.post('/api/auth/login', async (c) => {
     teamId: (user.team_id as string | null) ?? null,
   };
   const accessToken = await signToken(c.env.JWT_SECRET, authUser);
+  const plan = String(user.role) === 'ORGANIZER' || String(user.role) === 'ADMIN'
+    ? await getOwnerPlan(db, authUser.userId)
+    : null;
   return c.json(
     {
       accessToken,
@@ -75,6 +148,10 @@ app.post('/api/auth/login', async (c) => {
         email: authUser.email,
         role: authUser.role,
         teamId: authUser.teamId,
+        maxTeams: plan?.effectiveMaxTeams ?? user.max_teams ?? null,
+        planExpiresAt: plan?.planExpiresAt ?? null,
+        usedTeams: plan?.usedTeams ?? null,
+        planActive: plan?.planActive ?? null,
       },
     },
     201,
@@ -223,8 +300,12 @@ api.post('/invite/join', async (c) => {
     return c.json({ message: 'Código inválido ou expirado.' }, 404);
   }
   const championshipId = String(invites[0].championship_id);
+  const champs = await db`select owner_id from championships where id = ${championshipId} and deleted_at is null limit 1`;
+  if (!champs.length) return c.json({ message: 'Campeonato não encontrado.' }, 404);
+  const ownerId = String(champs[0].owner_id);
   const now = new Date().toISOString();
   let teamId = user.teamId;
+  let creatingNewTeam = false;
 
   if (teamId) {
     const current = await db`
@@ -246,20 +327,32 @@ api.post('/invite/join', async (c) => {
         inviteSlug: invites[0].slug,
       });
     } else {
-      // Nunca move elenco de um campeonato para outro — cria inscrição nova e isolada
-      const newId = uuid();
-      const name = body.teamName?.trim() || String(current[0].name);
-      const shortName = body.shortName?.trim() || String(current[0].short_name);
-      await db`
-        insert into teams (id, name, short_name, championship_id, created_at, updated_at)
-        values (${newId}, ${name}, ${shortName}, ${championshipId}, ${now}, ${now})
-      `;
-      await db`update users set team_id = ${newId}, updated_at = ${now} where id = ${user.userId}`;
-      teamId = newId;
+      creatingNewTeam = true;
     }
+  } else {
+    creatingNewTeam = true;
   }
 
-  if (!teamId) {
+  if (creatingNewTeam) {
+    const quotaErr = await assertOwnerCanAddTeam(db, ownerId);
+    if (quotaErr) return c.json(quotaErr, 403);
+  }
+
+  if (teamId && creatingNewTeam) {
+    const current = await db`
+      select id, championship_id, name, short_name from teams
+      where id = ${teamId} and deleted_at is null limit 1
+    `;
+    const newId = uuid();
+    const name = body.teamName?.trim() || String(current[0]?.name || 'Time');
+    const shortName = body.shortName?.trim() || String(current[0]?.short_name || 'TM');
+    await db`
+      insert into teams (id, name, short_name, championship_id, created_at, updated_at)
+      values (${newId}, ${name}, ${shortName}, ${championshipId}, ${now}, ${now})
+    `;
+    await db`update users set team_id = ${newId}, updated_at = ${now} where id = ${user.userId}`;
+    teamId = newId;
+  } else if (!teamId) {
     if (!body.teamName || !body.shortName) {
       return c.json({ message: 'Informe o nome e a sigla do seu time.' }, 400);
     }
@@ -568,6 +661,10 @@ api.post('/teams', async (c) => {
   const user = c.get('user');
   const ownerErr = await assertChampionshipOwner(db, user, body.championshipId);
   if (ownerErr) return c.json(ownerErr, 403);
+  const champs = await db`select owner_id from championships where id = ${body.championshipId} and deleted_at is null limit 1`;
+  if (!champs.length) return c.json({ message: 'Campeonato não encontrado.' }, 404);
+  const quotaErr = await assertOwnerCanAddTeam(db, String(champs[0].owner_id));
+  if (quotaErr) return c.json(quotaErr, 403);
   const id = uuid();
   const now = new Date().toISOString();
   await db`
@@ -1395,6 +1492,135 @@ ${payload.matches.map((m) => `<tr><td>${m.home}</td><td>${m.homeScore ?? '-'} x 
       'Content-Disposition': format === 'pdf' ? `inline; filename="${fileBase}.html"` : `attachment; filename="${fileBase}.html"`,
     },
   });
+});
+
+// ---- Plano / cota ----
+api.get('/me/plan', async (c) => {
+  const db = c.get('sql');
+  const user = c.get('user');
+  if (user.role === 'TEAM') {
+    return c.json({
+      role: 'TEAM',
+      message: 'Contas de time são livres. A cota vale para a organização dona do campeonato.',
+      unlimited: true,
+    });
+  }
+  const plan = await getOwnerPlan(db, user.userId);
+  if (!plan) return c.json({ message: 'Usuário não encontrado' }, 404);
+  return c.json(plan);
+});
+
+api.get('/admin/organizations', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'ADMIN') return c.json({ message: 'Apenas admin.' }, 403);
+  const db = c.get('sql');
+  const rows = await db`
+    select u.id, u.name, u.email, u.max_teams, u.plan_expires_at, u.created_at,
+      (
+        select count(*)::int from teams t
+        join championships ch on ch.id = t.championship_id
+        where ch.owner_id = u.id and t.deleted_at is null and ch.deleted_at is null
+      ) as used_teams
+    from users u
+    where u.deleted_at is null and u.role = 'ORGANIZER'::"UserRole"
+    order by u.created_at desc
+  `;
+  return c.json(
+    rows.map((r) => {
+      const maxTeams = Number(r.max_teams ?? FREE_TEAM_QUOTA);
+      const expires = r.plan_expires_at ? new Date(String(r.plan_expires_at)) : null;
+      const expired = Boolean(expires && expires.getTime() < Date.now());
+      const effectiveMaxTeams = expired ? FREE_TEAM_QUOTA : maxTeams;
+      return {
+        id: r.id,
+        name: r.name,
+        email: r.email,
+        maxTeams,
+        effectiveMaxTeams,
+        usedTeams: Number(r.used_teams || 0),
+        planExpiresAt: expires ? expires.toISOString() : null,
+        planActive: !expired && maxTeams > FREE_TEAM_QUOTA,
+        createdAt: r.created_at,
+      };
+    }),
+  );
+});
+
+api.patch('/admin/organizations/:id', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'ADMIN') return c.json({ message: 'Apenas admin.' }, 403);
+  const db = c.get('sql');
+  const id = c.req.param('id');
+  const body = await c.req.json<{
+    maxTeams?: number;
+    planDays?: number;
+    planExpiresAt?: string | null;
+    email?: string;
+  }>();
+
+  let targetId = id;
+  if (body.email) {
+    const found = await db`
+      select id from users
+      where lower(email) = ${body.email.trim().toLowerCase()} and role = 'ORGANIZER'::"UserRole" and deleted_at is null
+      limit 1
+    `;
+    if (!found.length) return c.json({ message: 'Organização com este e-mail não encontrada.' }, 404);
+    targetId = String(found[0].id);
+  }
+
+  const existing = await db`
+    select id from users where id = ${targetId} and role = 'ORGANIZER'::"UserRole" and deleted_at is null limit 1
+  `;
+  if (!existing.length) return c.json({ message: 'Organização não encontrada.' }, 404);
+
+  const maxTeams = Math.max(FREE_TEAM_QUOTA, Number(body.maxTeams ?? FREE_TEAM_QUOTA));
+  let expiresIso: string | null = null;
+  if (body.planExpiresAt === null) {
+    expiresIso = null;
+  } else if (body.planExpiresAt) {
+    expiresIso = new Date(body.planExpiresAt).toISOString();
+  } else if (body.planDays != null) {
+    expiresIso = new Date(Date.now() + Number(body.planDays) * 24 * 60 * 60 * 1000).toISOString();
+  } else if (maxTeams > FREE_TEAM_QUOTA) {
+    expiresIso = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString();
+  }
+
+  const now = new Date().toISOString();
+  await db`
+    update users set
+      max_teams = ${maxTeams},
+      plan_expires_at = ${expiresIso},
+      updated_at = ${now}
+    where id = ${targetId}
+  `;
+  const plan = await getOwnerPlan(db, targetId);
+  return c.json({ message: 'Plano liberado.', plan });
+});
+
+api.post('/admin/organizations/unlock', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'ADMIN') return c.json({ message: 'Apenas admin.' }, 403);
+  const db = c.get('sql');
+  const body = await c.req.json<{ email: string; maxTeams: number; planDays?: number }>();
+  const email = (body.email || '').trim().toLowerCase();
+  if (!email) return c.json({ message: 'Informe o e-mail da organização.' }, 400);
+  const maxTeams = Math.max(FREE_TEAM_QUOTA, Number(body.maxTeams || FREE_TEAM_QUOTA));
+  const planDays = Number(body.planDays ?? 60);
+  const found = await db`
+    select id from users
+    where lower(email) = ${email} and role = 'ORGANIZER'::"UserRole" and deleted_at is null
+    limit 1
+  `;
+  if (!found.length) return c.json({ message: 'Nenhuma organização com este e-mail. Peça para criar a conta primeiro.' }, 404);
+  const expiresIso = new Date(Date.now() + planDays * 24 * 60 * 60 * 1000).toISOString();
+  const now = new Date().toISOString();
+  await db`
+    update users set max_teams = ${maxTeams}, plan_expires_at = ${expiresIso}, updated_at = ${now}
+    where id = ${found[0].id}
+  `;
+  const plan = await getOwnerPlan(db, String(found[0].id));
+  return c.json({ message: `Liberado ${maxTeams} times por ${planDays} dias.`, plan });
 });
 
 // Logo upload on same worker

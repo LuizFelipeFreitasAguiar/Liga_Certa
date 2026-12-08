@@ -55,16 +55,23 @@ export default function CreateTeamPage() {
     defaultValues: { championshipId: preselectedChampionship },
   });
 
+  const [saveError, setSaveError] = useState<string | null>(null);
+
   const mutation = useMutation({
     mutationFn: (data: FormData) => api.post('/teams', { ...data, shieldUrl }),
     onSuccess: async (_res, vars) => {
+      setSaveError(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['teams'] }),
         queryClient.invalidateQueries({ queryKey: ['teams', vars.championshipId] }),
         queryClient.invalidateQueries({ queryKey: ['championship', vars.championshipId] }),
+        queryClient.invalidateQueries({ queryKey: ['me-plan'] }),
         queryClient.refetchQueries({ queryKey: ['teams', vars.championshipId] }),
       ]);
       navigate(`/championships/${vars.championshipId}`);
+    },
+    onError: (err: { response?: { data?: { message?: string } } }) => {
+      setSaveError(err.response?.data?.message || 'Não foi possível salvar o time.');
     },
   });
 
@@ -111,6 +118,7 @@ export default function CreateTeamPage() {
         description={locked ? `Incluir time em ${championship?.name || 'este campeonato'}.` : 'Cadastre um time em um campeonato da sua organização.'}
       />
       {uploadError && <FigmaErrorBanner message={uploadError} />}
+      {saveError && <div className="mb-4"><FigmaErrorBanner message={saveError} /></div>}
       <FigmaPanel className="max-w-2xl">
         <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-6">
           <FigmaFormField label="Nome do time" error={errors.name?.message}>

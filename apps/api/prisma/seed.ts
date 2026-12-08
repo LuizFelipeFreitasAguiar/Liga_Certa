@@ -33,12 +33,15 @@ async function main() {
       role: UserRole.ADMIN,
       teamId: null,
       deletedAt: null,
+      maxTeams: 9999,
+      planExpiresAt: null,
     },
     create: {
       name: 'Admin Liga Certa',
       email: 'admin@ligacerta.app',
       passwordHash,
       role: UserRole.ADMIN,
+      maxTeams: 9999,
     },
   });
 

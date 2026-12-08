@@ -38,6 +38,7 @@ const EditStandingPage = lazy(() => import('@/pages/standings/EditStandingPage')
 const EditGoalPage = lazy(() => import('@/pages/standings/EditGoalPage'));
 const PublicPage = lazy(() => import('@/pages/public/PublicPage'));
 const TutorialPage = lazy(() => import('@/pages/TutorialPage'));
+const AdminPlansPage = lazy(() => import('@/pages/admin/AdminPlansPage'));
 
 export const router = createBrowserRouter([
   { path: '/', element: <HomePage /> },
@@ -55,6 +56,14 @@ export const router = createBrowserRouter([
     children: [
       { path: '/dashboard', element: <DashboardPage /> },
       { path: '/tutorial', element: <TutorialPage /> },
+      {
+        path: '/admin/planos',
+        element: (
+          <RoleRoute allow={['ADMIN']}>
+            <AdminPlansPage />
+          </RoleRoute>
+        ),
+      },
       { path: '/championships', element: <ChampionshipsPage /> },
       {
         path: '/championships/new',

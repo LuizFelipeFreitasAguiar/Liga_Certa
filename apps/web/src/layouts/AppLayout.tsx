@@ -11,6 +11,7 @@ import {
   ClipboardList,
   KeyRound,
   BookOpen,
+  BadgeDollarSign,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cn } from '@/utils/cn';
@@ -34,6 +35,7 @@ type NavItem = {
 
 const navItems: NavItem[] = [
   { to: '/dashboard', label: 'Início', icon: LayoutDashboard },
+  { to: '/admin/planos', label: 'Liberar planos', icon: BadgeDollarSign, roles: ['ADMIN'] },
   { to: '/championships', label: 'Campeonatos', icon: Trophy, roles: ['ADMIN', 'ORGANIZER'] },
   { to: '/championships', label: 'Meus torneios', icon: Trophy, roles: ['TEAM'] },
   { to: '/championships/join', label: 'Entrar no torneio', icon: KeyRound, roles: ['TEAM'] },

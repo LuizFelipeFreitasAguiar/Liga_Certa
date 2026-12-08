@@ -1,12 +1,13 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Trophy, Users, Calendar, TrendingUp, ArrowRight, KeyRound, Shield } from 'lucide-react';
+import { Trophy, Users, Calendar, TrendingUp, ArrowRight, KeyRound, Shield, MessageCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { AppPageHeader } from '@/layouts/AppLayout';
 import { FigmaPanel, FigmaErrorBanner } from '@/components/layout/FigmaAppUI';
 import { Skeleton } from '@/design-system/components';
 import { getAuthRole, getAuthUser } from '@/utils/auth';
 import { ROLE_LABELS, isOrgRole } from '@/utils/labels';
+import { CONTACT_WHATSAPP_DISPLAY, FREE_TEAM_QUOTA, planWhatsAppMessage } from '@/utils/contact';
 import api from '@/api/client';
 
 const stats = [
@@ -26,17 +27,30 @@ export default function DashboardPage() {
     queryFn: () => api.get('/statistics/dashboard').then((r) => r.data),
   });
 
+  const { data: plan } = useQuery({
+    queryKey: ['me-plan'],
+    queryFn: () => api.get('/me/plan').then((r) => r.data),
+    enabled: org,
+  });
+
   const quickLinks = org
     ? [
         { to: '/championships/new', label: 'Criar campeonato', desc: 'Comece um novo torneio' },
         { to: '/championships', label: 'Abrir torneio', desc: 'Partidas, tabela e estatísticas' },
-        { to: '/teams', label: 'Times', desc: 'Cadastre equipes' },
+        { to: '/teams', label: 'Times', desc: 'Cadastre equipes dentro da cota' },
       ]
     : [
         { to: '/championships', label: 'Meus torneios', desc: 'Torneios em que você participa' },
         { to: '/championships/join', label: 'Entrar no torneio', desc: 'Use o código da organização' },
         { to: user?.teamId ? `/teams/${user.teamId}` : '/championships/join', label: 'Meu time', desc: 'Atletas e comissão' },
       ];
+
+  const atLimit =
+    org &&
+    role !== 'ADMIN' &&
+    plan &&
+    !plan.unlimited &&
+    Number(plan.usedTeams) >= Number(plan.effectiveMaxTeams);
 
   return (
     <div>
@@ -49,11 +63,53 @@ export default function DashboardPage() {
         <FigmaErrorBanner message="Erro ao carregar o painel. Tente novamente em instantes." />
       )}
 
+      {org && plan && role !== 'ADMIN' && (
+        <FigmaPanel className="mb-6">
+          <p className="font-display text-sm text-white/60">Cota de times</p>
+          <p className="mt-1 font-display text-2xl font-bold text-white">
+            {plan.usedTeams}/{plan.effectiveMaxTeams}
+            <span className="ml-2 text-base font-medium text-white/60">
+              {plan.planActive ? 'plano ativo' : `grátis (até ${FREE_TEAM_QUOTA})`}
+            </span>
+          </p>
+          {plan.planExpiresAt && plan.planActive && (
+            <p className="mt-1 font-display text-sm text-white/50">
+              Válido até {new Date(plan.planExpiresAt).toLocaleDateString('pt-BR')}
+            </p>
+          )}
+          {atLimit && (
+            <div className="mt-4">
+              <FigmaErrorBanner message="Limite de times atingido. Assine o plano para o admin liberar mais vagas." />
+              <a
+                href={planWhatsAppMessage(`Meu e-mail: ${user?.email || ''}`)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="liga-btn-primary mt-3 inline-flex items-center gap-2 text-sm"
+              >
+                <MessageCircle className="h-4 w-4" />
+                WhatsApp {CONTACT_WHATSAPP_DISPLAY}
+              </a>
+            </div>
+          )}
+        </FigmaPanel>
+      )}
+
+      {role === 'ADMIN' && (
+        <FigmaPanel className="mb-6 border border-liga-blue/30">
+          <p className="font-display text-white/80">
+            Libere a cota de times das organizações após o pagamento.
+          </p>
+          <Link to="/admin/planos" className="liga-btn-primary mt-4 inline-flex text-sm">
+            Abrir liberação de planos
+          </Link>
+        </FigmaPanel>
+      )}
+
       <FigmaPanel className="mb-8 border border-liga-blue/20 bg-gradient-to-r from-liga-panel/80 to-liga-navy-deep/80">
         {org ? (
           <>
             <p className="font-display text-lg text-white/80">
-              Crie torneios, sorteie chaves, lance placares e compartilhe a tabela com o visitante.
+              Crie torneios, lance placares e compartilhe a tabela. A cota de times controla o plano.
             </p>
             <Link to="/championships/new" className="liga-btn-primary mt-6 inline-flex items-center gap-2">
               Criar um torneio <ArrowRight className="h-5 w-5" />
@@ -62,7 +118,7 @@ export default function DashboardPage() {
         ) : (
           <>
             <p className="font-display text-lg text-white/80">
-              Seu e-mail cuida só do seu time: entre no torneio com o código e cadastre atletas e comissão.
+              Conta de time é livre: entre no torneio com o código e cadastre atletas e comissão.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
               <Link to="/championships/join" className="liga-btn-primary inline-flex items-center gap-2">
