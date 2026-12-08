@@ -15,12 +15,20 @@ Upload bem-sucedido responde `{ "key": "logos/<uuid>.<ext>", "url": "<PUBLIC_BAS
 
 Limite: ~2 MB. `Content-Type` deve começar com `image/`.
 
-## Pré-requisitos
+## Produção (já publicado)
+
+- Worker: https://liga-certa-media.luiz-felipe-aguiar.workers.dev
+- Health: https://liga-certa-media.luiz-felipe-aguiar.workers.dev/health
+- Logos públicos (R2): https://pub-e3b287d630ed4ff89e26a007f47741e1.r2.dev
+
+No frontend, use `VITE_MEDIA_URL=https://liga-certa-media.luiz-felipe-aguiar.workers.dev`.
+
+## Pré-requisitos (redeploy)
 
 - Conta Cloudflare com Wrangler autenticado (`npx wrangler login`)
-- Bucket R2 `liga-certa-logos` (e domínio público de leitura, se for usar a URL `pub-…r2.dev`)
+- Bucket R2 `liga-certa-logos` (domínio público `r2.dev` já habilitado)
 
-## Deploy
+## Deploy / redeploy
 
 Na pasta deste pacote:
 
