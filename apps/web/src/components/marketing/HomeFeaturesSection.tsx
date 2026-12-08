@@ -154,7 +154,7 @@ export function HomeFeaturesSection() {
               </p>
             </div>
             <Link to="/register" className="liga-btn-primary mt-6 w-full text-center text-base sm:text-lg">
-              Assinar agora
+              Criar conta grátis
             </Link>
           </motion.article>
         </div>

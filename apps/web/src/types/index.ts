@@ -23,6 +23,7 @@ export interface Championship {
   startDate?: string;
   endDate?: string;
   slug?: string;
+  inviteSlug?: string;
 }
 
 export interface Team {

@@ -14,6 +14,7 @@ import {
 } from '@/components/layout/FigmaAppUI';
 import { LoadingState } from '@/design-system/components';
 import api from '@/api/client';
+import { STANDING_FIELD_LABELS } from '@/utils/labels';
 
 const schema = z.object({
   played: z.coerce.number().int().min(0),
@@ -74,8 +75,8 @@ export default function EditStandingPage() {
       <FigmaPanel className="max-w-2xl">
         <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-4">
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {(['played', 'wins', 'draws', 'losses', 'goalsFor', 'goalsAgainst', 'points'] as const).map((field) => (
-              <FigmaFormField key={field} label={field} error={errors[field]?.message}>
+            {(Object.keys(STANDING_FIELD_LABELS) as Array<keyof typeof STANDING_FIELD_LABELS>).map((field) => (
+              <FigmaFormField key={field} label={STANDING_FIELD_LABELS[field]} error={errors[field]?.message}>
                 <FigmaInput type="number" min={0} {...register(field)} />
               </FigmaFormField>
             ))}

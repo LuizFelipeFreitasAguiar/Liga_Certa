@@ -87,16 +87,165 @@ app.post('/api/auth/forgot-password', async (c) => {
 });
 
 const api = new Hono<{ Bindings: Env; Variables: Vars }>();
+
+api.get('/public/championships', async (c) => {
+  const db = makeSql(c.env.DATABASE_URL);
+  const q = c.req.query('q')?.trim();
+  const rows = q
+    ? await db`
+        select ch.id, ch.name, ch.season, ch.status, ch.start_date, ch.end_date, il.slug
+        from championships ch
+        left join invite_links il on il.championship_id = ch.id and il.type = 'CHAMPIONSHIP'::"InviteLinkType" and il.is_active = true and il.deleted_at is null
+        where ch.deleted_at is null and ch.name ilike ${'%' + q + '%'}
+        order by ch.created_at desc limit 20
+      `
+    : await db`
+        select ch.id, ch.name, ch.season, ch.status, ch.start_date, ch.end_date, il.slug
+        from championships ch
+        left join invite_links il on il.championship_id = ch.id and il.type = 'CHAMPIONSHIP'::"InviteLinkType" and il.is_active = true and il.deleted_at is null
+        where ch.deleted_at is null
+        order by ch.created_at desc limit 12
+      `;
+  return c.json(
+    rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      season: r.season,
+      status: r.status,
+      startDate: r.start_date,
+      endDate: r.end_date,
+      slug: r.slug,
+    })),
+  );
+});
+
+api.get('/public/:slug', async (c) => {
+  const db = makeSql(c.env.DATABASE_URL);
+  const rows = await db`
+    select il.*, ch.name as championship_name, ch.season, t.name as team_name
+    from invite_links il
+    left join championships ch on ch.id = il.championship_id
+    left join teams t on t.id = il.team_id
+    where lower(il.slug) = ${c.req.param('slug').toLowerCase()} and il.is_active = true and il.deleted_at is null
+    limit 1
+  `;
+  if (!rows.length) return c.json(null);
+  const link = rows[0];
+  let standings: unknown[] = [];
+  let matches: unknown[] = [];
+  if (link.championship_id) {
+    standings = await db`
+      select s.id, s.played, s.wins, s.draws, s.losses, s.goals_for as "goalsFor", s.goals_against as "goalsAgainst",
+             s.points, t.name as "teamName"
+      from standings s
+      join teams t on t.id = s.team_id
+      where s.championship_id = ${link.championship_id} and s.deleted_at is null
+      order by s.points desc, s.goals_for desc
+    `;
+    matches = await db`
+      select m.id, m.home_score as "homeScore", m.away_score as "awayScore", m.status, m.scheduled_at as "scheduledAt",
+             ht.name as "homeName", at.name as "awayName"
+      from matches m
+      join rounds r on r.id = m.round_id
+      join teams ht on ht.id = m.home_team_id
+      join teams at on at.id = m.away_team_id
+      where r.championship_id = ${link.championship_id} and m.deleted_at is null
+      order by m.scheduled_at desc
+      limit 40
+    `;
+  }
+  return c.json({
+    title: link.championship_name || link.team_name,
+    season: link.season,
+    type: link.type,
+    standings,
+    matches,
+  });
+});
+
 api.use('*', authMiddleware);
+
+function isOrg(user: AuthUser) {
+  return user.role === 'ADMIN' || user.role === 'ORGANIZER';
+}
+
+function requireOrg(c: { get: (k: 'user') => AuthUser; json: (b: unknown, s?: number) => Response }) {
+  const user = c.get('user');
+  if (!isOrg(user)) return c.json({ message: 'Apenas administrador ou organização pode fazer isso.' }, 403);
+  return null;
+}
+
+// ---- Invite join (TIME) ----
+api.post('/invite/join', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'TEAM') return c.json({ message: 'Somente contas de time entram com código.' }, 403);
+  const body = await c.req.json<{ code: string; teamName?: string; shortName?: string }>();
+  const code = (body.code || '').trim().toLowerCase();
+  if (!code) return c.json({ message: 'Informe o código do torneio.' }, 400);
+  const db = c.get('sql');
+  const invites = await db`
+    select * from invite_links
+    where lower(slug) = ${code} and is_active = true and deleted_at is null
+      and type = 'CHAMPIONSHIP'::"InviteLinkType"
+    limit 1
+  `;
+  if (!invites.length || !invites[0].championship_id) {
+    return c.json({ message: 'Código inválido ou expirado.' }, 404);
+  }
+  const championshipId = String(invites[0].championship_id);
+  const now = new Date().toISOString();
+  let teamId = user.teamId;
+
+  if (teamId) {
+    await db`
+      update teams set championship_id = ${championshipId}, updated_at = ${now}
+      where id = ${teamId} and deleted_at is null
+    `;
+  } else {
+    if (!body.teamName || !body.shortName) {
+      return c.json({ message: 'Informe o nome e a sigla do seu time.' }, 400);
+    }
+    teamId = uuid();
+    await db`
+      insert into teams (id, name, short_name, championship_id, created_at, updated_at)
+      values (${teamId}, ${body.teamName}, ${body.shortName}, ${championshipId}, ${now}, ${now})
+    `;
+    await db`update users set team_id = ${teamId}, updated_at = ${now} where id = ${user.userId}`;
+  }
+
+  await db`
+    insert into standings (id, team_id, championship_id, created_at, updated_at)
+    values (${uuid()}, ${teamId}, ${championshipId}, ${now}, ${now})
+    on conflict (team_id, championship_id) do update set deleted_at = null, updated_at = ${now}
+  `;
+
+  return c.json({
+    message: 'Time entrou no torneio.',
+    teamId,
+    championshipId,
+    inviteSlug: invites[0].slug,
+  });
+});
 
 // ---- Championships ----
 api.get('/championships', async (c) => {
   const db = c.get('sql');
   const user = c.get('user');
-  const rows =
-    user.role === 'ADMIN'
-      ? await db`select * from championships where deleted_at is null order by created_at desc`
-      : await db`select * from championships where deleted_at is null and owner_id = ${user.userId} order by created_at desc`;
+  let rows;
+  if (user.role === 'ADMIN') {
+    rows = await db`select * from championships where deleted_at is null order by created_at desc`;
+  } else if (user.role === 'TEAM' && user.teamId) {
+    rows = await db`
+      select ch.* from championships ch
+      join teams t on t.championship_id = ch.id
+      where ch.deleted_at is null and t.id = ${user.teamId} and t.deleted_at is null
+      order by ch.created_at desc
+    `;
+  } else if (user.role === 'TEAM') {
+    rows = [];
+  } else {
+    rows = await db`select * from championships where deleted_at is null and owner_id = ${user.userId} order by created_at desc`;
+  }
   return c.json(
     rows.map((r) => ({
       id: r.id,
@@ -117,6 +266,12 @@ api.get('/championships/:id', async (c) => {
   const rows = await db`select * from championships where id = ${c.req.param('id')} and deleted_at is null limit 1`;
   if (!rows.length) return c.json(null, 404);
   const r = rows[0];
+  const invites = await db`
+    select slug from invite_links
+    where championship_id = ${r.id} and type = 'CHAMPIONSHIP'::"InviteLinkType"
+      and is_active = true and deleted_at is null
+    limit 1
+  `;
   return c.json({
     id: r.id,
     name: r.name,
@@ -127,10 +282,13 @@ api.get('/championships/:id', async (c) => {
     groupCount: r.group_count,
     startDate: r.start_date,
     endDate: r.end_date,
+    inviteSlug: invites[0]?.slug || null,
   });
 });
 
 api.post('/championships', async (c) => {
+  const denied = requireOrg(c);
+  if (denied) return denied;
   const body = await c.req.json<{
     name: string;
     season: string;
@@ -163,10 +321,12 @@ api.post('/championships', async (c) => {
       `;
     }
   }
-  return c.json({ id, name: body.name, season: body.season, format, groupCount, status: 'DRAFT' }, 201);
+  return c.json({ id, name: body.name, season: body.season, format, groupCount, status: 'DRAFT', inviteSlug: slug }, 201);
 });
 
 api.patch('/championships/:id', async (c) => {
+  const denied = requireOrg(c);
+  if (denied) return denied;
   const body = await c.req.json<Record<string, unknown>>();
   const db = c.get('sql');
   const id = c.req.param('id');
@@ -197,6 +357,8 @@ api.patch('/championships/:id', async (c) => {
 });
 
 api.delete('/championships/:id', async (c) => {
+  const denied = requireOrg(c);
+  if (denied) return denied;
   const db = c.get('sql');
   await db`update championships set deleted_at = ${new Date().toISOString()} where id = ${c.req.param('id')}`;
   return c.json({ message: 'Campeonato excluído' });
@@ -253,7 +415,22 @@ api.get('/championships/:id/bracket', async (c) => {
 // ---- Teams ----
 api.get('/teams', async (c) => {
   const db = c.get('sql');
+  const user = c.get('user');
   const championshipId = c.req.query('championshipId');
+  if (user.role === 'TEAM') {
+    if (!user.teamId) return c.json([]);
+    const rows = await db`select * from teams where id = ${user.teamId} and deleted_at is null`;
+    return c.json(
+      rows.map((t) => ({
+        id: t.id,
+        name: t.name,
+        shortName: t.short_name,
+        shieldUrl: t.shield_url,
+        championshipId: t.championship_id,
+        groupId: t.group_id,
+      })),
+    );
+  }
   const rows = championshipId
     ? await db`select * from teams where deleted_at is null and championship_id = ${championshipId} order by name asc`
     : await db`select * from teams where deleted_at is null order by name asc`;
@@ -271,9 +448,17 @@ api.get('/teams', async (c) => {
 
 api.get('/teams/:id', async (c) => {
   const db = c.get('sql');
-  const rows = await db`select * from teams where id = ${c.req.param('id')} and deleted_at is null limit 1`;
+  const user = c.get('user');
+  const id = c.req.param('id');
+  if (user.role === 'TEAM' && user.teamId !== id) {
+    return c.json({ message: 'Você só pode ver o seu próprio time.' }, 403);
+  }
+  const rows = await db`select * from teams where id = ${id} and deleted_at is null limit 1`;
   if (!rows.length) return c.json(null, 404);
   const t = rows[0];
+  const players = await db`select * from players where team_id = ${id} and deleted_at is null order by number asc`;
+  const coaches = await db`select * from coaches where team_id = ${id} and deleted_at is null`;
+  const staff = await db`select * from staff_members where team_id = ${id} and deleted_at is null order by name`;
   return c.json({
     id: t.id,
     name: t.name,
@@ -281,10 +466,15 @@ api.get('/teams/:id', async (c) => {
     shieldUrl: t.shield_url,
     championshipId: t.championship_id,
     groupId: t.group_id,
+    players: players.map((p) => ({ id: p.id, name: p.name, number: p.number, position: p.position, photoUrl: p.photo_url })),
+    coaches: coaches.map((x) => ({ id: x.id, name: x.name })),
+    staff: staff.map((s) => ({ id: s.id, name: s.name, role: s.role })),
   });
 });
 
 api.post('/teams', async (c) => {
+  const denied = requireOrg(c);
+  if (denied) return denied;
   const body = await c.req.json<{
     name: string;
     shortName: string;
@@ -317,16 +507,23 @@ api.post('/teams', async (c) => {
 });
 
 api.patch('/teams/:id', async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  if (user.role === 'TEAM' && user.teamId !== id) {
+    return c.json({ message: 'Você só pode editar o seu próprio time.' }, 403);
+  }
+  if (user.role !== 'TEAM' && !isOrg(user)) {
+    return c.json({ message: 'Sem permissão.' }, 403);
+  }
   const body = await c.req.json<Record<string, unknown>>();
   const db = c.get('sql');
-  const id = c.req.param('id');
   const now = new Date().toISOString();
   await db`
     update teams set
       name = coalesce(${(body.name as string) ?? null}, name),
       short_name = coalesce(${(body.shortName as string) ?? null}, short_name),
       shield_url = coalesce(${(body.shieldUrl as string) ?? null}, shield_url),
-      group_id = coalesce(${(body.groupId as string) ?? null}, group_id),
+      group_id = coalesce(${user.role === 'TEAM' ? null : ((body.groupId as string) ?? null)}, group_id),
       updated_at = ${now}
     where id = ${id}
   `;
@@ -342,15 +539,25 @@ api.patch('/teams/:id', async (c) => {
 });
 
 api.delete('/teams/:id', async (c) => {
+  const denied = requireOrg(c);
+  if (denied) return denied;
   const db = c.get('sql');
   await db`update teams set deleted_at = ${new Date().toISOString()} where id = ${c.req.param('id')}`;
   return c.json({ message: 'Time excluído' });
 });
 
+async function assertTeamAccess(db: Sql, user: AuthUser, teamId: string) {
+  if (isOrg(user)) return true;
+  if (user.role === 'TEAM' && user.teamId === teamId) return true;
+  return false;
+}
+
 // ---- Players / Coaches / Staff ----
 api.get('/players', async (c) => {
   const db = c.get('sql');
-  const teamId = c.req.query('teamId');
+  const user = c.get('user');
+  const teamId = user.role === 'TEAM' ? user.teamId : c.req.query('teamId');
+  if (user.role === 'TEAM' && !teamId) return c.json([]);
   const rows = teamId
     ? await db`select * from players where deleted_at is null and team_id = ${teamId} order by number asc`
     : await db`select * from players where deleted_at is null order by number asc`;
@@ -359,19 +566,30 @@ api.get('/players', async (c) => {
 
 api.post('/players', async (c) => {
   const body = await c.req.json<{ name: string; number: number; position: string; teamId: string }>();
+  const user = c.get('user');
+  const teamId = user.role === 'TEAM' ? user.teamId! : body.teamId;
+  if (!(await assertTeamAccess(c.get('sql'), user, teamId))) {
+    return c.json({ message: 'Você só pode cadastrar atletas do seu time.' }, 403);
+  }
   const db = c.get('sql');
   const id = uuid();
   const now = new Date().toISOString();
   await db`
     insert into players (id, name, number, position, team_id, created_at, updated_at)
-    values (${id}, ${body.name}, ${body.number}, ${body.position}, ${body.teamId}, ${now}, ${now})
+    values (${id}, ${body.name}, ${body.number}, ${body.position}, ${teamId}, ${now}, ${now})
   `;
-  return c.json({ id, ...body }, 201);
+  return c.json({ id, name: body.name, number: body.number, position: body.position, teamId }, 201);
 });
 
 api.patch('/players/:id', async (c) => {
-  const body = await c.req.json<Record<string, unknown>>();
   const db = c.get('sql');
+  const user = c.get('user');
+  const existing = await db`select * from players where id = ${c.req.param('id')} and deleted_at is null limit 1`;
+  if (!existing.length) return c.json(null, 404);
+  if (!(await assertTeamAccess(db, user, String(existing[0].team_id)))) {
+    return c.json({ message: 'Você só pode editar atletas do seu time.' }, 403);
+  }
+  const body = await c.req.json<Record<string, unknown>>();
   await db`
     update players set
       name = coalesce(${(body.name as string) ?? null}, name),
@@ -385,13 +603,21 @@ api.patch('/players/:id', async (c) => {
 
 api.delete('/players/:id', async (c) => {
   const db = c.get('sql');
+  const user = c.get('user');
+  const existing = await db`select * from players where id = ${c.req.param('id')} and deleted_at is null limit 1`;
+  if (!existing.length) return c.json(null, 404);
+  if (!(await assertTeamAccess(db, user, String(existing[0].team_id)))) {
+    return c.json({ message: 'Você só pode excluir atletas do seu time.' }, 403);
+  }
   await db`update players set deleted_at = ${new Date().toISOString()} where id = ${c.req.param('id')}`;
   return c.json({ message: 'Atleta excluído' });
 });
 
 api.get('/coaches', async (c) => {
   const db = c.get('sql');
-  const teamId = c.req.query('teamId');
+  const user = c.get('user');
+  const teamId = user.role === 'TEAM' ? user.teamId : c.req.query('teamId');
+  if (user.role === 'TEAM' && !teamId) return c.json([]);
   const rows = teamId
     ? await db`select * from coaches where deleted_at is null and team_id = ${teamId}`
     : await db`select * from coaches where deleted_at is null`;
@@ -400,11 +626,16 @@ api.get('/coaches', async (c) => {
 
 api.post('/coaches', async (c) => {
   const body = await c.req.json<{ name: string; teamId: string }>();
+  const user = c.get('user');
+  const teamId = user.role === 'TEAM' ? user.teamId! : body.teamId;
+  if (!(await assertTeamAccess(c.get('sql'), user, teamId))) {
+    return c.json({ message: 'Você só pode cadastrar comissão do seu time.' }, 403);
+  }
   const db = c.get('sql');
   const id = uuid();
   const now = new Date().toISOString();
-  await db`insert into coaches (id, name, team_id, created_at, updated_at) values (${id}, ${body.name}, ${body.teamId}, ${now}, ${now})`;
-  return c.json({ id, ...body }, 201);
+  await db`insert into coaches (id, name, team_id, created_at, updated_at) values (${id}, ${body.name}, ${teamId}, ${now}, ${now})`;
+  return c.json({ id, name: body.name, teamId }, 201);
 });
 
 api.patch('/coaches/:id', async (c) => {
@@ -557,6 +788,8 @@ api.get('/matches/:id', async (c) => {
 });
 
 api.post('/matches', async (c) => {
+  const denied = requireOrg(c);
+  if (denied) return denied;
   const body = await c.req.json<{
     homeTeamId: string;
     awayTeamId: string;
@@ -597,6 +830,8 @@ api.post('/matches', async (c) => {
 });
 
 api.patch('/matches/:id', async (c) => {
+  const denied = requireOrg(c);
+  if (denied) return denied;
   const body = await c.req.json<Record<string, unknown>>();
   const db = c.get('sql');
   const id = c.req.param('id');
@@ -623,6 +858,8 @@ api.patch('/matches/:id', async (c) => {
 });
 
 api.delete('/matches/:id', async (c) => {
+  const denied = requireOrg(c);
+  if (denied) return denied;
   const db = c.get('sql');
   const existing = await db`
     select m.id, r.championship_id from matches m join rounds r on r.id = m.round_id where m.id = ${c.req.param('id')} limit 1
@@ -883,39 +1120,6 @@ api.post('/upload', async (c) => {
 
 app.route('/api', api);
 
-// Public routes
-app.get('/api/public/championships', async (c) => {
-  const db = makeSql(c.env.DATABASE_URL);
-  const q = c.req.query('q')?.trim();
-  const rows = q
-    ? await db`select id, name, season, status, start_date, end_date from championships where deleted_at is null and name ilike ${'%' + q + '%'} order by created_at desc limit 20`
-    : await db`select id, name, season, status, start_date, end_date from championships where deleted_at is null order by created_at desc limit 6`;
-  return c.json(rows.map((r) => ({ id: r.id, name: r.name, season: r.season, status: r.status, startDate: r.start_date, endDate: r.end_date })));
-});
-
-app.get('/api/public/:slug', async (c) => {
-  const db = makeSql(c.env.DATABASE_URL);
-  const rows = await db`
-    select il.*, ch.name as championship_name, t.name as team_name
-    from invite_links il
-    left join championships ch on ch.id = il.championship_id
-    left join teams t on t.id = il.team_id
-    where il.slug = ${c.req.param('slug')} and il.is_active = true and il.deleted_at is null
-    limit 1
-  `;
-  if (!rows.length) return c.json(null);
-  const link = rows[0];
-  let standings = [];
-  if (link.championship_id) {
-    standings = await db`
-      select s.*, t.name as team_name from standings s
-      join teams t on t.id = s.team_id
-      where s.championship_id = ${link.championship_id} and s.deleted_at is null
-      order by s.points desc
-    `;
-  }
-  return c.json({ title: link.championship_name || link.team_name, type: link.type, standings });
-});
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext) {

@@ -12,6 +12,7 @@ import {
   FigmaFormActions,
 } from '@/components/layout/FigmaAppUI';
 import api from '@/api/client';
+import { getAuthUser } from '@/utils/auth';
 
 const schema = z.object({
   name: z.string().min(2, 'Nome obrigatório'),
@@ -25,6 +26,7 @@ type FormData = z.infer<typeof schema>;
 export default function CreatePlayerPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const user = getAuthUser();
   const { data: teams } = useQuery({
     queryKey: ['teams'],
     queryFn: () => api.get('/teams').then((r) => r.data),
@@ -32,6 +34,7 @@ export default function CreatePlayerPage() {
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
+    defaultValues: { teamId: user?.teamId || '' },
   });
 
   const mutation = useMutation({

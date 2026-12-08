@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppPageHeader } from '@/layouts/AppLayout';
 import {
@@ -24,15 +24,18 @@ const schema = z.object({
 
 type FormData = z.infer<typeof schema>;
 
-const MEDIA_URL = import.meta.env.VITE_MEDIA_URL || 'http://localhost:8787/upload';
+const MEDIA_BASE = import.meta.env.VITE_MEDIA_URL || 'http://localhost:8787';
+const MEDIA_URL = MEDIA_BASE.endsWith('/upload') ? MEDIA_BASE : `${MEDIA_BASE.replace(/\/$/, '')}/upload`;
 
 export default function CreateTeamPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const [shieldUrl, setShieldUrl] = useState<string | undefined>();
   const [preview, setPreview] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const preselectedChampionship = searchParams.get('championshipId') || '';
 
   const { data: championships } = useQuery({
     queryKey: ['championships'],
@@ -41,6 +44,7 @@ export default function CreateTeamPage() {
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
+    defaultValues: { championshipId: preselectedChampionship },
   });
 
   const mutation = useMutation({

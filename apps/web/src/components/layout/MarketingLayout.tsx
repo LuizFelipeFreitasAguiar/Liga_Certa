@@ -4,10 +4,10 @@ import { isAuthenticated } from '@/utils/auth';
 import { LigaLogo } from '@/components/layout/LigaLogo';
 
 const navLinks = [
-  { href: '/#inicio', label: 'Inicio' },
-  { href: '/#caracteristicas', label: 'características' },
+  { href: '/#inicio', label: 'Início' },
+  { href: '/#caracteristicas', label: 'Características' },
   { href: '/#campeonatos', label: 'Campeonatos' },
-  { href: '/#planos', label: 'Planos' },
+  { href: '/visitante', label: 'Visitante' },
   { href: '/#contato', label: 'Fale conosco' },
 ];
 

@@ -23,6 +23,8 @@ import { LoadingState } from '@/design-system/components';
 import { useDeleteItem } from '@/hooks/useDeleteItem';
 import api from '@/api/client';
 import type { Standing } from '@/types';
+import { STANDING_FIELD_LABELS, isOrgRole } from '@/utils/labels';
+import { getAuthRole } from '@/utils/auth';
 
 const schema = z.object({
   teamId: z.string().uuid(),
@@ -42,6 +44,7 @@ export default function StandingsPage() {
   const [showForm, setShowForm] = useState(false);
   const queryClient = useQueryClient();
   const deleteMutation = useDeleteItem(['standings'], '/standings');
+  const canManage = isOrgRole(getAuthRole());
 
   const { data: standings, isLoading, isError } = useQuery({
     queryKey: ['standings'],
@@ -80,17 +83,19 @@ export default function StandingsPage() {
         title="Classificação"
         description="Tabela atualizada do campeonato."
       />
-      <button
+      {canManage && (
+        <button
           type="button"
-          onClick={() => setShowForm(true)}
+          onClick={() => setShowForm((v) => !v)}
           className="liga-btn-primary mb-6 inline-flex text-sm"
-      >
-        {showForm ? 'Fechar formulário' : 'Cadastrar linha'}
-      </button>
+        >
+          {showForm ? 'Fechar formulário' : 'Cadastrar linha'}
+        </button>
+      )}
 
       {isError && <FigmaErrorBanner message="Erro ao carregar classificação." />}
 
-      {showForm && (
+      {canManage && showForm && (
         <FigmaPanel className="mb-6 max-w-2xl">
           <h3 className="mb-4 font-display text-lg font-semibold text-white">Cadastrar classificação</h3>
           <form onSubmit={handleSubmit((d) => createMutation.mutate(d))} className="space-y-4">
@@ -111,8 +116,8 @@ export default function StandingsPage() {
               </FigmaSelect>
             </FigmaFormField>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-              {(['played', 'wins', 'draws', 'losses', 'goalsFor', 'goalsAgainst', 'points'] as const).map((field) => (
-                <FigmaFormField key={field} label={field}>
+              {(Object.keys(STANDING_FIELD_LABELS) as Array<keyof typeof STANDING_FIELD_LABELS>).map((field) => (
+                <FigmaFormField key={field} label={STANDING_FIELD_LABELS[field]}>
                   <FigmaInput type="number" min={0} {...register(field)} />
                 </FigmaFormField>
               ))}
@@ -136,7 +141,7 @@ export default function StandingsPage() {
             <FigmaTableCell header className="text-center">GP</FigmaTableCell>
             <FigmaTableCell header className="text-center">GC</FigmaTableCell>
             <FigmaTableCell header className="text-center">Pts</FigmaTableCell>
-            <FigmaTableCell header className="text-right">Ações</FigmaTableCell>
+            {canManage && <FigmaTableCell header className="text-right">Ações</FigmaTableCell>}
           </FigmaTableHead>
           <FigmaTableBody>
             {standings.map((s, i) => (
@@ -150,15 +155,17 @@ export default function StandingsPage() {
                 <FigmaTableCell className="text-center">{s.goalsFor}</FigmaTableCell>
                 <FigmaTableCell className="text-center">{s.goalsAgainst}</FigmaTableCell>
                 <FigmaTableCell className="text-center font-bold text-liga-blue">{s.points}</FigmaTableCell>
-                <FigmaTableCell>
-                  <FigmaRowActions
-                    editTo={`/standings/${s.id}/edit`}
-                    onDelete={() => {
-                      if (confirm('Excluir esta linha da classificação?')) deleteMutation.mutate(s.id);
-                    }}
-                    deleting={deleteMutation.isPending}
-                  />
-                </FigmaTableCell>
+                {canManage && (
+                  <FigmaTableCell>
+                    <FigmaRowActions
+                      editTo={`/standings/${s.id}/edit`}
+                      onDelete={() => {
+                        if (confirm('Excluir esta linha da classificação?')) deleteMutation.mutate(s.id);
+                      }}
+                      deleting={deleteMutation.isPending}
+                    />
+                  </FigmaTableCell>
+                )}
               </FigmaTableRow>
             ))}
           </FigmaTableBody>

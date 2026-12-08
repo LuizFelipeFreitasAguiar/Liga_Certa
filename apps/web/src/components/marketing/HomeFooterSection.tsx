@@ -21,7 +21,7 @@ export function HomeFooterSection() {
               <li><a href="#inicio" className="hover:text-white">Início</a></li>
               <li><a href="#caracteristicas" className="hover:text-white">Características</a></li>
               <li><a href="#campeonatos" className="hover:text-white">Campeonatos</a></li>
-              <li><a href="#planos" className="hover:text-white">Planos</a></li>
+              <li><Link to="/visitante" className="hover:text-white">Área do visitante</Link></li>
               <li><a href="#contato" className="hover:text-white">Fale conosco</a></li>
             </ul>
           </div>

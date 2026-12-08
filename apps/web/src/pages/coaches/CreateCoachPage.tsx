@@ -12,6 +12,7 @@ import {
   FigmaFormActions,
 } from '@/components/layout/FigmaAppUI';
 import api from '@/api/client';
+import { getAuthUser } from '@/utils/auth';
 
 const schema = z.object({
   name: z.string().min(2, 'Nome obrigatório'),
@@ -23,6 +24,7 @@ type FormData = z.infer<typeof schema>;
 export default function CreateCoachPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const user = getAuthUser();
   const { data: teams } = useQuery({
     queryKey: ['teams'],
     queryFn: () => api.get('/teams').then((r) => r.data),
@@ -30,6 +32,7 @@ export default function CreateCoachPage() {
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
+    defaultValues: { teamId: user?.teamId || '' },
   });
 
   const mutation = useMutation({
@@ -42,7 +45,7 @@ export default function CreateCoachPage() {
 
   return (
     <div>
-      <AppPageHeader title="Novo Técnico" description="Cadastre o técnico vinculado a um time." />
+      <AppPageHeader title="Nova comissão" description="Cadastre um membro da comissão técnica do time." />
       <FigmaPanel className="max-w-2xl">
         <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-6">
           <FigmaFormField label="Nome do técnico" error={errors.name?.message}>

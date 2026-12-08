@@ -1,4 +1,4 @@
-import { useParams, Link } from 'react-router-dom';
+import { useParams, Link, Navigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AppPageHeader } from '@/layouts/AppLayout';
 import {
@@ -12,10 +12,19 @@ import {
   FigmaTableCell,
 } from '@/components/layout/FigmaAppUI';
 import { LoadingState } from '@/design-system/components';
+import { getAuthRole, getAuthUser } from '@/utils/auth';
+import { isOrgRole } from '@/utils/labels';
 import api from '@/api/client';
 
 export default function TeamManagementPage() {
   const { id } = useParams();
+  const user = getAuthUser();
+  const role = getAuthRole();
+
+  if (role === 'TEAM' && user?.teamId && id && user.teamId !== id) {
+    return <Navigate to={`/teams/${user.teamId}`} replace />;
+  }
+
   const { data, isLoading, isError } = useQuery({
     queryKey: ['team', id],
     queryFn: () => api.get(`/teams/${id}`).then((r) => r.data),
@@ -27,19 +36,34 @@ export default function TeamManagementPage() {
     return (
       <div>
         <AppPageHeader title="Gestão do time" />
-        <FigmaErrorBanner message="Time não encontrado." />
+        <FigmaErrorBanner message="Time não encontrado ou sem permissão." />
       </div>
     );
   }
+
+  const canEdit = isOrgRole(role) || (role === 'TEAM' && user?.teamId === id);
 
   return (
     <div>
       <AppPageHeader
         title={data.name}
-        description={`Sigla: ${data.shortName} — Gerencie elenco e técnicos.`}
-        actionTo="/players"
-        actionLabel="Ver todos atletas"
+        description={`Sigla: ${data.shortName} — cadastre atletas e comissão deste time.`}
+        actionTo={canEdit ? '/players/new' : undefined}
+        actionLabel={canEdit ? 'Novo atleta' : undefined}
       />
+
+      {canEdit && (
+        <div className="mb-6 flex flex-wrap gap-3">
+          <Link to="/players/new" className="liga-btn-primary inline-flex text-sm">Cadastrar atleta</Link>
+          <Link to="/coaches/new" className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+            Cadastrar comissão
+          </Link>
+          <Link to={`/teams/${id}/edit`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+            Editar dados do time
+          </Link>
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-2">
         <FigmaPanel>
           <h3 className="font-display text-xl font-semibold text-white">Elenco</h3>
@@ -67,21 +91,23 @@ export default function TeamManagementPage() {
           )}
         </FigmaPanel>
         <FigmaPanel>
-          <h3 className="font-display text-xl font-semibold text-white">Técnicos</h3>
-          {!data.coaches?.length ? (
-            <p className="mt-4 font-display text-white/60">Nenhum técnico cadastrado.</p>
+          <h3 className="font-display text-xl font-semibold text-white">Comissão técnica</h3>
+          {!data.coaches?.length && !data.staff?.length ? (
+            <p className="mt-4 font-display text-white/60">Ninguém cadastrado na comissão.</p>
           ) : (
             <ul className="mt-4 space-y-3">
-              {data.coaches.map((c: { id: string; name: string }) => (
+              {(data.coaches || []).map((c: { id: string; name: string }) => (
                 <li key={c.id} className="rounded-xl bg-liga-navy-deep/60 px-4 py-3 font-display text-white">
-                  {c.name}
+                  {c.name} <span className="text-white/50">· Técnico</span>
+                </li>
+              ))}
+              {(data.staff || []).map((s: { id: string; name: string; role: string }) => (
+                <li key={s.id} className="rounded-xl bg-liga-navy-deep/60 px-4 py-3 font-display text-white">
+                  {s.name}
                 </li>
               ))}
             </ul>
           )}
-          <Link to="/coaches" className="mt-6 inline-block font-display text-sm font-semibold text-liga-blue hover:underline">
-            Gerenciar técnicos →
-          </Link>
         </FigmaPanel>
       </div>
     </div>

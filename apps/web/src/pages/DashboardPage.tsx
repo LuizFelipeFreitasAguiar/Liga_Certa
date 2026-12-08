@@ -1,10 +1,12 @@
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Trophy, Users, Calendar, TrendingUp, ArrowRight } from 'lucide-react';
+import { Trophy, Users, Calendar, TrendingUp, ArrowRight, KeyRound, Shield } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { AppPageHeader } from '@/layouts/AppLayout';
 import { FigmaPanel, FigmaErrorBanner } from '@/components/layout/FigmaAppUI';
 import { Skeleton } from '@/design-system/components';
+import { getAuthRole, getAuthUser } from '@/utils/auth';
+import { ROLE_LABELS, isOrgRole } from '@/utils/labels';
 import api from '@/api/client';
 
 const stats = [
@@ -14,36 +16,66 @@ const stats = [
   { key: 'goals', label: 'Gols', icon: TrendingUp },
 ] as const;
 
-const quickLinks = [
-  { to: '/championships/new', label: 'Criar campeonato', desc: 'Comece um novo torneio' },
-  { to: '/teams/new', label: 'Cadastrar time', desc: 'Adicione equipes' },
-  { to: '/matches', label: 'Ver partidas', desc: 'Agenda e resultados' },
-];
-
 export default function DashboardPage() {
+  const role = getAuthRole();
+  const user = getAuthUser();
+  const org = isOrgRole(role);
+
   const { data, isLoading, isError } = useQuery({
     queryKey: ['dashboard'],
     queryFn: () => api.get('/statistics/dashboard').then((r) => r.data),
   });
 
+  const quickLinks = org
+    ? [
+        { to: '/championships/new', label: 'Criar campeonato', desc: 'Comece um novo torneio' },
+        { to: '/matches/new', label: 'Criar partida', desc: 'Agende confrontos' },
+        { to: '/standings', label: 'Classificação', desc: 'Tabela e placares' },
+      ]
+    : [
+        { to: '/championships/join', label: 'Entrar no torneio', desc: 'Use o código da organização' },
+        { to: user?.teamId ? `/teams/${user.teamId}` : '/championships/join', label: 'Meu time', desc: 'Atletas e comissão' },
+        { to: '/matches', label: 'Ver partidas', desc: 'Agenda e resultados' },
+      ];
+
   return (
     <div>
       <AppPageHeader
-        title="Bem-vindo!"
-        description="Tudo para organizar seu torneio em um só lugar."
+        title={`Olá, ${user?.name?.split(' ')[0] || 'bem-vindo'}!`}
+        description={`${role ? ROLE_LABELS[role] : ''} — painel rápido e direto.`}
       />
 
       {isError && (
-        <FigmaErrorBanner message="Erro ao carregar dashboard. Verifique se a API está rodando." />
+        <FigmaErrorBanner message="Erro ao carregar o painel. Tente novamente em instantes." />
       )}
 
       <FigmaPanel className="mb-8 border border-liga-blue/20 bg-gradient-to-r from-liga-panel/80 to-liga-navy-deep/80">
-        <p className="font-display text-lg text-white/80">
-          Gerencie campeonatos, publique tabelas, resultados e estatísticas para atletas e torcedores.
-        </p>
-        <Link to="/championships/new" className="liga-btn-primary mt-6 inline-flex items-center gap-2">
-          Criar um torneio <ArrowRight className="h-5 w-5" />
-        </Link>
+        {org ? (
+          <>
+            <p className="font-display text-lg text-white/80">
+              Crie torneios, sorteie chaves, lance placares e compartilhe a tabela com o visitante.
+            </p>
+            <Link to="/championships/new" className="liga-btn-primary mt-6 inline-flex items-center gap-2">
+              Criar um torneio <ArrowRight className="h-5 w-5" />
+            </Link>
+          </>
+        ) : (
+          <>
+            <p className="font-display text-lg text-white/80">
+              Seu e-mail cuida só do seu time: entre no torneio com o código e cadastre atletas e comissão.
+            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link to="/championships/join" className="liga-btn-primary inline-flex items-center gap-2">
+                <KeyRound className="h-4 w-4" /> Entrar com código
+              </Link>
+              {user?.teamId && (
+                <Link to={`/teams/${user.teamId}`} className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-3 font-display text-sm text-white hover:bg-white/10">
+                  <Shield className="h-4 w-4" /> Abrir meu time
+                </Link>
+              )}
+            </div>
+          </>
+        )}
       </FigmaPanel>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

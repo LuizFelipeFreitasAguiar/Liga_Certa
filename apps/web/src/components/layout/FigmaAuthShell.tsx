@@ -21,7 +21,7 @@ export function FigmaAuthShell({ activeTab, title, subtitle, children }: FigmaAu
           <div className="mt-8 grid gap-10 lg:grid-cols-2 lg:gap-16">
             <div className="flex flex-col justify-center">
               <p className="font-display text-2xl font-semibold uppercase tracking-wide text-liga-blue sm:text-3xl">
-                {activeTab === 'register' ? 'CADASTRO' : 'LOGIN'}
+                {activeTab === 'register' ? 'CADASTRO' : 'ENTRAR'}
               </p>
               <h1 className="mt-4 font-display text-3xl font-medium leading-tight text-white sm:text-5xl lg:text-6xl">
                 {title}

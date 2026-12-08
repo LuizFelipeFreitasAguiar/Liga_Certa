@@ -85,7 +85,7 @@ export function FeaturedChampionshipsSection() {
           </p>
         ) : (
           <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {data.map((item, i) => (
+            {data.filter((item) => item.slug).map((item, i) => (
               <Link key={item.id} to={`/p/${item.slug}`}>
                 <motion.article
                   initial={{ opacity: 0, y: 16 }}

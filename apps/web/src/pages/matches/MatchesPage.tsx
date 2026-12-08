@@ -8,6 +8,8 @@ import { LoadingState } from '@/design-system/components';
 import { useDeleteItem } from '@/hooks/useDeleteItem';
 import api from '@/api/client';
 import type { Match } from '@/types';
+import { getAuthRole } from '@/utils/auth';
+import { isOrgRole } from '@/utils/labels';
 
 function statusVariant(status: Match['status']) {
   if (status === 'LIVE') return 'live' as const;
@@ -22,6 +24,7 @@ function statusLabel(status: Match['status']) {
 
 export default function MatchesPage() {
   const deleteMutation = useDeleteItem(['matches'], '/matches');
+  const canManage = isOrgRole(getAuthRole());
   const { data, isLoading, isError } = useQuery({
     queryKey: ['matches'],
     queryFn: () => api.get<Match[]>('/matches').then((r) => r.data),
@@ -34,16 +37,16 @@ export default function MatchesPage() {
       <AppPageHeader
         title="Partidas"
         description="Agenda e resultados dos jogos."
-        actionTo="/matches/new"
-        actionLabel="Nova partida"
+        actionTo={canManage ? '/matches/new' : undefined}
+        actionLabel={canManage ? 'Nova partida' : undefined}
       />
       {isError && <FigmaErrorBanner message="Erro ao carregar partidas." />}
       {!data?.length ? (
         <FigmaEmptyPanel
           title="Nenhuma partida agendada"
-          description="Cadastre partidas no campeonato."
-          actionTo="/matches/new"
-          actionLabel="Cadastrar partida"
+          description={canManage ? 'Cadastre partidas no campeonato.' : 'Aguarde a organização criar os confrontos.'}
+          actionTo={canManage ? '/matches/new' : undefined}
+          actionLabel={canManage ? 'Cadastrar partida' : undefined}
         />
       ) : (
         <div className="space-y-4">
@@ -55,13 +58,19 @@ export default function MatchesPage() {
                     <p className="font-display text-base font-semibold text-white sm:text-lg">
                       {m.homeTeam?.name ?? 'Mandante'} <span className="text-white/40">×</span> {m.awayTeam?.name ?? 'Visitante'}
                     </p>
-                    <Link
-                      to={`/matches/${m.id}/edit`}
-                      className="mt-2 inline-block font-display text-3xl font-bold text-white transition hover:text-liga-blue"
-                      title="Editar placar"
-                    >
-                      {m.homeScore ?? '-'} <span className="text-white/40">×</span> {m.awayScore ?? '-'}
-                    </Link>
+                    {canManage ? (
+                      <Link
+                        to={`/matches/${m.id}/edit`}
+                        className="mt-2 inline-block font-display text-3xl font-bold text-white transition hover:text-liga-blue"
+                        title="Editar placar"
+                      >
+                        {m.homeScore ?? '-'} <span className="text-white/40">×</span> {m.awayScore ?? '-'}
+                      </Link>
+                    ) : (
+                      <p className="mt-2 font-display text-3xl font-bold text-white">
+                        {m.homeScore ?? '-'} <span className="text-white/40">×</span> {m.awayScore ?? '-'}
+                      </p>
+                    )}
                     <p className="mt-2 font-display text-sm text-white/60">
                       {new Date(m.scheduledAt).toLocaleString('pt-BR')}
                       {m.roundNumber != null ? ` · Rodada ${m.roundNumber}` : ''}
@@ -69,13 +78,15 @@ export default function MatchesPage() {
                   </div>
                   <div className="flex flex-row items-center justify-between gap-3 sm:flex-col sm:items-end">
                     <FigmaBadge variant={statusVariant(m.status)}>{statusLabel(m.status)}</FigmaBadge>
-                    <FigmaRowActions
-                      editTo={`/matches/${m.id}/edit`}
-                      onDelete={() => {
-                        if (confirm('Excluir esta partida?')) deleteMutation.mutate(m.id);
-                      }}
-                      deleting={deleteMutation.isPending}
-                    />
+                    {canManage && (
+                      <FigmaRowActions
+                        editTo={`/matches/${m.id}/edit`}
+                        onDelete={() => {
+                          if (confirm('Excluir esta partida?')) deleteMutation.mutate(m.id);
+                        }}
+                        deleting={deleteMutation.isPending}
+                      />
+                    )}
                   </div>
                 </div>
                 <Link

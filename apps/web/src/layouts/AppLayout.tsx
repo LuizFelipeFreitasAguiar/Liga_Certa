@@ -6,7 +6,6 @@ import {
   Shield,
   Calendar,
   BarChart3,
-  Settings,
   LogOut,
   Menu,
   X,
@@ -14,11 +13,13 @@ import {
   TrendingUp,
   ClipboardList,
   FileText,
+  KeyRound,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cn } from '@/utils/cn';
-import { clearAuthToken, getAuthRole, getAuthToken } from '@/utils/auth';
+import { clearAuthToken, getAuthRole, getAuthToken, getAuthUser } from '@/utils/auth';
 import { AppPageBackground, MarketingHeader } from '@/components/layout/MarketingLayout';
+import { ROLE_LABELS, isOrgRole } from '@/utils/labels';
 import type { UserRole } from '@/types';
 
 function isNavActive(pathname: string, to: string) {
@@ -36,22 +37,24 @@ type NavItem = {
 
 const navItems: NavItem[] = [
   { to: '/dashboard', label: 'Início', icon: LayoutDashboard },
-  { to: '/championships', label: 'Campeonatos', icon: Trophy },
-  { to: '/teams', label: 'Times', icon: Shield },
+  { to: '/championships', label: 'Campeonatos', icon: Trophy, roles: ['ADMIN', 'ORGANIZER'] },
+  { to: '/championships/join', label: 'Entrar no torneio', icon: KeyRound, roles: ['TEAM'] },
+  { to: '/teams', label: 'Times', icon: Shield, roles: ['ADMIN', 'ORGANIZER'] },
+  { to: '/meu-time', label: 'Meu time', icon: Shield, roles: ['TEAM'] },
   { to: '/players', label: 'Atletas', icon: Users },
-  { to: '/coaches', label: 'Técnicos', icon: ClipboardList },
+  { to: '/coaches', label: 'Comissão', icon: ClipboardList },
   { to: '/matches', label: 'Partidas', icon: Calendar },
-  { to: '/reports', label: 'Súmulas / Relatórios', icon: FileText },
+  { to: '/reports', label: 'Súmulas / Relatórios', icon: FileText, roles: ['ADMIN', 'ORGANIZER'] },
   { to: '/standings', label: 'Classificação', icon: BarChart3 },
   { to: '/top-scorers', label: 'Artilharia', icon: TrendingUp },
-  { to: '/statistics', label: 'Estatísticas', icon: BarChart3, hideFor: ['TEAM'] },
-  { to: '/settings', label: 'Configurações', icon: Settings },
+  { to: '/statistics', label: 'Estatísticas', icon: BarChart3, roles: ['ADMIN', 'ORGANIZER'] },
 ];
 
 export function AppLayout() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const role = getAuthRole();
+  const user = getAuthUser();
 
   const visibleNav = useMemo(
     () =>
@@ -78,6 +81,11 @@ export function AppLayout() {
             mobileOpen ? 'translate-x-0' : '-translate-x-full',
           )}
         >
+          <div className="mb-6">
+            <p className="font-display text-xs uppercase tracking-wide text-white/40">Conta</p>
+            <p className="mt-1 truncate font-display text-sm font-semibold text-white">{user?.name}</p>
+            <p className="truncate font-display text-xs text-liga-blue">{role ? ROLE_LABELS[role] : ''}</p>
+          </div>
           <div className="mb-8 flex items-center justify-between lg:hidden">
             <span className="font-display text-lg font-bold text-white">Menu</span>
             <button type="button" onClick={() => setMobileOpen(false)} className="text-white">
@@ -132,6 +140,26 @@ export function AppLayout() {
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const token = getAuthToken();
   if (!token) return <Navigate to="/login" replace />;
+  return <>{children}</>;
+}
+
+export function RoleRoute({
+  children,
+  allow,
+}: {
+  children: React.ReactNode;
+  allow: UserRole[];
+}) {
+  const role = getAuthRole();
+  if (!role || !allow.includes(role)) {
+    return <Navigate to="/dashboard" replace />;
+  }
+  return <>{children}</>;
+}
+
+export function OrgOnly({ children }: { children: React.ReactNode }) {
+  const role = getAuthRole();
+  if (!isOrgRole(role)) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 }
 

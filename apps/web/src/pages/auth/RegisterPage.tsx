@@ -65,8 +65,8 @@ export default function RegisterPage() {
         <div>
           <label className="font-display text-xl font-semibold text-white sm:text-2xl">Tipo de conta</label>
           <select className="liga-input-dark mt-3 appearance-none" {...register('role')}>
-            <option value="ORGANIZER">Organização (ORGANIZER)</option>
-            <option value="TEAM">Time (TEAM)</option>
+            <option value="ORGANIZER">Organização — cria e gerencia torneios</option>
+            <option value="TEAM">Time — entra no torneio com código</option>
           </select>
           {errors.role && <p className="mt-2 text-sm text-red-400">{errors.role.message}</p>}
         </div>

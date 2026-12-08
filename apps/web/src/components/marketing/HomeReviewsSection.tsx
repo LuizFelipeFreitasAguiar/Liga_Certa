@@ -37,7 +37,7 @@ export function HomeReviewsSection() {
   return (
     <section className="liga-hero-bg px-6 py-20 lg:px-12 lg:py-28">
       <div className="mx-auto max-w-7xl text-center">
-        <p className="font-display text-sm font-bold uppercase tracking-widest text-liga-blue">Reviews</p>
+        <p className="font-display text-sm font-bold uppercase tracking-widest text-liga-blue">Depoimentos</p>
         <h2 className="mt-4 font-display text-3xl font-extrabold uppercase text-white lg:text-5xl">
           Nossos clientes aprovam!
         </h2>
