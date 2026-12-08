@@ -19,6 +19,7 @@ import {
 } from '../repositories/prisma-repositories';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../infra/prisma/prisma.service';
+import { StandingsService } from '../services/standings.service';
 import {
   IsString,
   MinLength,
@@ -209,11 +210,24 @@ export class MatchesController {
   constructor(
     private readonly repo: PrismaMatchRepository,
     private readonly prisma: PrismaService,
+    private readonly standingsService: StandingsService,
   ) {}
 
   @Get()
-  findAll() {
-    return this.repo.findAll();
+  findAll(@Query('championshipId') championshipId?: string, @Query('roundNumber') roundNumber?: string) {
+    if (!championshipId) return this.repo.findAll();
+    return this.prisma.match.findMany({
+      where: {
+        deletedAt: null,
+        round: {
+          championshipId,
+          deletedAt: null,
+          ...(roundNumber ? { number: Number(roundNumber) } : {}),
+        },
+      },
+      include: { homeTeam: true, awayTeam: true, round: true },
+      orderBy: { scheduledAt: 'asc' },
+    });
   }
 
   @Get(':id')
@@ -223,38 +237,83 @@ export class MatchesController {
 
   @Post()
   async create(@Body() dto: CreateMatchDto) {
+    const championship = await this.prisma.championship.findFirst({
+      where: { id: dto.championshipId, deletedAt: null },
+    });
     const roundNumber = dto.roundNumber ?? 1;
     let round = await this.prisma.round.findFirst({
       where: { championshipId: dto.championshipId, number: roundNumber, deletedAt: null },
     });
     if (!round) {
+      const stage =
+        championship?.format === 'CUP' || championship?.format === 'GROUPS_CUP'
+          ? 'ROUND_OF_16'
+          : 'LEAGUE';
       round = await this.prisma.round.create({
         data: {
           championshipId: dto.championshipId,
           number: roundNumber,
           name: `Rodada ${roundNumber}`,
+          stage: stage as never,
         },
       });
     }
-    return this.repo.create({
+
+    const status =
+      dto.status ??
+      (dto.homeScore != null && dto.awayScore != null ? 'FINISHED' : 'SCHEDULED');
+
+    const match = await this.repo.create({
       homeTeamId: dto.homeTeamId,
       awayTeamId: dto.awayTeamId,
       scheduledAt: dto.scheduledAt,
       homeScore: dto.homeScore ?? null,
       awayScore: dto.awayScore ?? null,
-      status: dto.status ?? 'SCHEDULED',
+      status,
       roundId: round.id,
     });
+
+    await this.prisma.matchSheet.create({ data: { matchId: match.id } });
+
+    if (status === 'FINISHED') {
+      await this.standingsService.recalculate(dto.championshipId);
+    }
+
+    return this.repo.findById(match.id);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() dto: UpdateMatchDto) {
-    return this.repo.update(id, { ...dto });
+  async update(@Param('id') id: string, @Body() dto: UpdateMatchDto) {
+    const existing = await this.prisma.match.findFirst({
+      where: { id, deletedAt: null },
+      include: { round: true },
+    });
+    if (!existing) return null;
+
+    const nextStatus =
+      dto.status ??
+      (dto.homeScore != null && dto.awayScore != null ? 'FINISHED' : undefined);
+
+    const updated = await this.repo.update(id, {
+      ...dto,
+      ...(nextStatus ? { status: nextStatus } : {}),
+    });
+
+    if (nextStatus === 'FINISHED' || dto.homeScore != null || dto.awayScore != null) {
+      await this.standingsService.recalculate(existing.round.championshipId);
+    }
+
+    return updated;
   }
 
   @Delete(':id')
   async remove(@Param('id') id: string) {
+    const existing = await this.prisma.match.findFirst({
+      where: { id },
+      include: { round: true },
+    });
     await this.repo.softDelete(id);
+    if (existing) await this.standingsService.recalculate(existing.round.championshipId);
     return { message: 'Partida excluída' };
   }
 }

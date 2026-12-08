@@ -47,6 +47,9 @@ export default function ChampionshipDetailPage() {
           <Link to="/matches/new" className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
             Nova partida
           </Link>
+          <Link to={`/championships/${id}/bracket`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+            Chaveamento
+          </Link>
         </div>
       </FigmaPanel>
 

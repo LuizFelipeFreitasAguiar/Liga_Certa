@@ -1,5 +1,7 @@
+import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
+import { ClipboardList } from 'lucide-react';
 import { AppPageHeader } from '@/layouts/AppLayout';
 import { FigmaBadge, FigmaEmptyPanel, FigmaErrorBanner, FigmaPanel, FigmaRowActions } from '@/components/layout/FigmaAppUI';
 import { LoadingState } from '@/design-system/components';
@@ -47,28 +49,42 @@ export default function MatchesPage() {
         <div className="space-y-4">
           {data.map((m, i) => (
             <motion.div key={m.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }}>
-              <FigmaPanel className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="font-display text-lg font-semibold text-white">
-                    {m.homeTeam?.name ?? 'Mandante'} <span className="text-white/40">×</span> {m.awayTeam?.name ?? 'Visitante'}
-                  </p>
-                  <p className="font-display text-2xl font-bold text-white">
-                    {m.homeScore ?? '-'} <span className="text-white/40">×</span> {m.awayScore ?? '-'}
-                  </p>
-                  <p className="mt-1 font-display text-sm text-white/60">
-                    {new Date(m.scheduledAt).toLocaleString('pt-BR')}
-                  </p>
+              <FigmaPanel className="flex flex-col gap-4">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display text-base font-semibold text-white sm:text-lg">
+                      {m.homeTeam?.name ?? 'Mandante'} <span className="text-white/40">×</span> {m.awayTeam?.name ?? 'Visitante'}
+                    </p>
+                    <Link
+                      to={`/matches/${m.id}/edit`}
+                      className="mt-2 inline-block font-display text-3xl font-bold text-white transition hover:text-liga-blue"
+                      title="Editar placar"
+                    >
+                      {m.homeScore ?? '-'} <span className="text-white/40">×</span> {m.awayScore ?? '-'}
+                    </Link>
+                    <p className="mt-2 font-display text-sm text-white/60">
+                      {new Date(m.scheduledAt).toLocaleString('pt-BR')}
+                      {m.roundNumber != null ? ` · Rodada ${m.roundNumber}` : ''}
+                    </p>
+                  </div>
+                  <div className="flex flex-row items-center justify-between gap-3 sm:flex-col sm:items-end">
+                    <FigmaBadge variant={statusVariant(m.status)}>{statusLabel(m.status)}</FigmaBadge>
+                    <FigmaRowActions
+                      editTo={`/matches/${m.id}/edit`}
+                      onDelete={() => {
+                        if (confirm('Excluir esta partida?')) deleteMutation.mutate(m.id);
+                      }}
+                      deleting={deleteMutation.isPending}
+                    />
+                  </div>
                 </div>
-                <div className="flex flex-col items-end gap-3">
-                  <FigmaBadge variant={statusVariant(m.status)}>{statusLabel(m.status)}</FigmaBadge>
-                  <FigmaRowActions
-                    editTo={`/matches/${m.id}/edit`}
-                    onDelete={() => {
-                      if (confirm('Excluir esta partida?')) deleteMutation.mutate(m.id);
-                    }}
-                    deleting={deleteMutation.isPending}
-                  />
-                </div>
+                <Link
+                  to={`/matches/${m.id}/sheet`}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 px-4 py-2.5 font-display text-sm font-semibold text-white transition hover:bg-white/10 sm:w-auto"
+                >
+                  <ClipboardList className="h-4 w-4" />
+                  Súmula
+                </Link>
               </FigmaPanel>
             </motion.div>
           ))}

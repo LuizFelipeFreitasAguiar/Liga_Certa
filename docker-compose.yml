@@ -1,20 +1,21 @@
 services:
-  mysql:
-    image: mysql:8
-    container_name: liga_certa_mysql
+  postgres:
+    image: postgres:16-alpine
+    container_name: liga_certa_postgres
     restart: unless-stopped
     ports:
-      - "3306:3306"
+      - "5432:5432"
     environment:
-      MYSQL_ROOT_PASSWORD: password
-      MYSQL_DATABASE: liga_certa
+      POSTGRES_USER: liga
+      POSTGRES_PASSWORD: liga
+      POSTGRES_DB: liga_certa
     volumes:
-      - liga_certa_mysql_data:/var/lib/mysql
+      - liga_certa_pg_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-ppassword"]
+      test: ["CMD-SHELL", "pg_isready -U liga -d liga_certa"]
       interval: 5s
       timeout: 5s
       retries: 10
 
 volumes:
-  liga_certa_mysql_data:
+  liga_certa_pg_data:

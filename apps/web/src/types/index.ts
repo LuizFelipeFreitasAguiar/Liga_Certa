@@ -1,4 +1,4 @@
-export type UserRole = 'ADMIN' | 'ORGANIZER' | 'VIEWER';
+export type UserRole = 'ADMIN' | 'ORGANIZER' | 'TEAM' | 'VIEWER';
 
 export interface User {
   id: string;
@@ -6,8 +6,11 @@ export interface User {
   email: string;
   role: UserRole;
   avatarUrl?: string;
+  teamId?: string;
   createdAt: string;
 }
+
+export type ChampionshipFormat = 'LEAGUE' | 'CUP' | 'GROUPS_CUP';
 
 export interface Championship {
   id: string;
@@ -15,6 +18,8 @@ export interface Championship {
   season: string;
   bannerUrl?: string;
   status: 'DRAFT' | 'ACTIVE' | 'FINISHED';
+  format?: ChampionshipFormat;
+  groupCount?: number;
   startDate?: string;
   endDate?: string;
   slug?: string;
@@ -43,6 +48,27 @@ export interface Coach {
   teamId: string;
 }
 
+export type StaffRole = 'HEAD_COACH' | 'ASSISTANT' | 'PHYSIO' | 'DELEGATE' | 'OTHER';
+
+export interface StaffMember {
+  id: string;
+  name: string;
+  role: StaffRole;
+  teamId: string;
+}
+
+export interface MatchSheet {
+  id: string;
+  matchId: string;
+  homeLineupJson?: unknown;
+  awayLineupJson?: unknown;
+  eventsJson?: unknown;
+  notes?: string;
+  publishedAt?: string;
+  match?: Match;
+  goals?: Goal[];
+}
+
 export interface Match {
   id: string;
   homeTeamId: string;
@@ -52,8 +78,18 @@ export interface Match {
   status: 'SCHEDULED' | 'LIVE' | 'FINISHED' | 'CANCELLED';
   scheduledAt: string;
   roundId: string;
-  homeTeam?: { id: string; name: string };
-  awayTeam?: { id: string; name: string };
+  roundNumber?: number;
+  championshipId?: string;
+  matchSheet?: MatchSheet;
+  homeTeam?: { id: string; name: string; championshipId?: string };
+  awayTeam?: { id: string; name: string; championshipId?: string };
+}
+
+export interface RoundReport {
+  championshipId: string;
+  championshipName?: string;
+  roundNumber: number;
+  matches: Match[];
 }
 
 export interface Standing {
@@ -77,6 +113,27 @@ export interface Goal {
   matchId: string;
   player?: { id: string; name: string; team?: { name: string } };
   match?: { id: string; homeTeam?: { name: string }; awayTeam?: { name: string } };
+}
+
+export interface BracketMatch {
+  id: string;
+  bracketSlot?: number;
+  homeTeam?: { id: string; name: string };
+  awayTeam?: { id: string; name: string };
+  homeScore?: number;
+  awayScore?: number;
+  status?: Match['status'];
+  roundNumber?: number;
+  stage?: string;
+}
+
+export interface BracketData {
+  championshipId: string;
+  stages: {
+    name: string;
+    stage?: string;
+    matches: BracketMatch[];
+  }[];
 }
 
 export interface PaginatedResponse<T> {

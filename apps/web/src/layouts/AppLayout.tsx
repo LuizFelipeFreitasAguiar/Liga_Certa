@@ -13,33 +13,55 @@ import {
   Plus,
   TrendingUp,
   ClipboardList,
+  FileText,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { cn } from '@/utils/cn';
-import { clearAuthToken, getAuthToken } from '@/utils/auth';
+import { clearAuthToken, getAuthRole, getAuthToken } from '@/utils/auth';
 import { AppPageBackground, MarketingHeader } from '@/components/layout/MarketingLayout';
+import type { UserRole } from '@/types';
 
 function isNavActive(pathname: string, to: string) {
   if (to === '/dashboard') return pathname === '/dashboard';
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
-const navItems = [
+type NavItem = {
+  to: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  roles?: UserRole[];
+  hideFor?: UserRole[];
+};
+
+const navItems: NavItem[] = [
   { to: '/dashboard', label: 'Início', icon: LayoutDashboard },
   { to: '/championships', label: 'Campeonatos', icon: Trophy },
   { to: '/teams', label: 'Times', icon: Shield },
   { to: '/players', label: 'Atletas', icon: Users },
   { to: '/coaches', label: 'Técnicos', icon: ClipboardList },
   { to: '/matches', label: 'Partidas', icon: Calendar },
+  { to: '/reports', label: 'Súmulas / Relatórios', icon: FileText },
   { to: '/standings', label: 'Classificação', icon: BarChart3 },
   { to: '/top-scorers', label: 'Artilharia', icon: TrendingUp },
-  { to: '/statistics', label: 'Estatísticas', icon: BarChart3 },
+  { to: '/statistics', label: 'Estatísticas', icon: BarChart3, hideFor: ['TEAM'] },
   { to: '/settings', label: 'Configurações', icon: Settings },
 ];
 
 export function AppLayout() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const role = getAuthRole();
+
+  const visibleNav = useMemo(
+    () =>
+      navItems.filter((item) => {
+        if (item.hideFor && role && item.hideFor.includes(role)) return false;
+        if (item.roles && role && !item.roles.includes(role)) return false;
+        return true;
+      }),
+    [role],
+  );
 
   const handleLogout = () => {
     clearAuthToken();
@@ -63,7 +85,7 @@ export function AppLayout() {
             </button>
           </div>
           <nav className="flex flex-col gap-1">
-            {navItems.map(({ to, label, icon: Icon }) => (
+            {visibleNav.map(({ to, label, icon: Icon }) => (
               <Link
                 key={to}
                 to={to}
@@ -75,7 +97,7 @@ export function AppLayout() {
                     : 'text-white/70 hover:bg-white/10 hover:text-white',
                 )}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4 shrink-0" />
                 {label}
               </Link>
             ))}

@@ -6,8 +6,8 @@
     "apps/*"
   ],
   "devDependencies": {
-    "mysql2": "^3.22.5",
-    "serve": "^14.2.4"
+    "serve": "^14.2.4",
+    "pg": "^8.13.1"
   },
   "scripts": {
     "setup": "node scripts/setup-env.mjs",
@@ -23,6 +23,8 @@
     "db:setup": "node scripts/db-setup.mjs",
     "db:setup:docker": "node scripts/db-setup.mjs --docker",
     "db:studio": "npm run prisma:studio -w @liga-certa/api",
-    "figma:sync": "node scripts/figma-sync.mjs"
+    "figma:sync": "node scripts/figma-sync.mjs",
+    "seed": "npm run prisma:seed -w @liga-certa/api",
+    "dev:media": "npm run dev -w @liga-certa/media-worker"
   }
 }

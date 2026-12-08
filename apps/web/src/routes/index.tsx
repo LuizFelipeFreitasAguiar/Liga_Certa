@@ -11,6 +11,7 @@ const ChampionshipsPage = lazy(() => import('@/pages/championships/Championships
 const CreateChampionshipPage = lazy(() => import('@/pages/championships/CreateChampionshipPage'));
 const ChampionshipDetailPage = lazy(() => import('@/pages/championships/ChampionshipDetailPage'));
 const EditChampionshipPage = lazy(() => import('@/pages/championships/EditChampionshipPage'));
+const BracketPage = lazy(() => import('@/pages/championships/BracketPage'));
 const TeamsPage = lazy(() => import('@/pages/teams/TeamsPage'));
 const CreateTeamPage = lazy(() => import('@/pages/teams/CreateTeamPage'));
 const EditTeamPage = lazy(() => import('@/pages/teams/EditTeamPage'));
@@ -24,6 +25,8 @@ const EditCoachPage = lazy(() => import('@/pages/coaches/EditCoachPage'));
 const MatchesPage = lazy(() => import('@/pages/matches/MatchesPage'));
 const CreateMatchPage = lazy(() => import('@/pages/matches/CreateMatchPage'));
 const EditMatchPage = lazy(() => import('@/pages/matches/EditMatchPage'));
+const MatchSheetPage = lazy(() => import('@/pages/matches/MatchSheetPage'));
+const ReportsPage = lazy(() => import('@/pages/reports/ReportsPage'));
 const StandingsPage = lazy(() => import('@/pages/standings/StandingsPage'));
 const EditStandingPage = lazy(() => import('@/pages/standings/EditStandingPage'));
 const TopScorersPage = lazy(() => import('@/pages/standings/TopScorersPage'));
@@ -49,6 +52,7 @@ export const router = createBrowserRouter([
       { path: '/championships', element: <ChampionshipsPage /> },
       { path: '/championships/new', element: <CreateChampionshipPage /> },
       { path: '/championships/:id/edit', element: <EditChampionshipPage /> },
+      { path: '/championships/:id/bracket', element: <BracketPage /> },
       { path: '/championships/:id', element: <ChampionshipDetailPage /> },
       { path: '/teams', element: <TeamsPage /> },
       { path: '/teams/new', element: <CreateTeamPage /> },
@@ -62,7 +66,9 @@ export const router = createBrowserRouter([
       { path: '/coaches/:id/edit', element: <EditCoachPage /> },
       { path: '/matches', element: <MatchesPage /> },
       { path: '/matches/new', element: <CreateMatchPage /> },
+      { path: '/matches/:id/sheet', element: <MatchSheetPage /> },
       { path: '/matches/:id/edit', element: <EditMatchPage /> },
+      { path: '/reports', element: <ReportsPage /> },
       { path: '/standings', element: <StandingsPage /> },
       { path: '/standings/:id/edit', element: <EditStandingPage /> },
       { path: '/top-scorers', element: <TopScorersPage /> },

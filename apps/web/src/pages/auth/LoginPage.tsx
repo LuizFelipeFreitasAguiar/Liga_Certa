@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
-import { isAuthenticated } from '@/utils/auth';
+import { isAuthenticated, setAuthUser } from '@/utils/auth';
 import { useMutation } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { FigmaAuthShell } from '@/components/layout/FigmaAuthShell';
@@ -31,6 +31,7 @@ export default function LoginPage() {
     mutationFn: (data: FormData) => api.post('/auth/login', data),
     onSuccess: (res) => {
       localStorage.setItem('liga_certa_token', res.data.accessToken);
+      if (res.data.user) setAuthUser(res.data.user);
       navigate('/dashboard');
     },
   });

@@ -5,14 +5,18 @@ import { IsString, MinLength, MaxLength, IsUUID, IsOptional } from 'class-valida
 
 class CreateTeamDto {
   @IsString() @MinLength(2) name!: string;
-  @IsString() @MinLength(2) @MaxLength(5) shortName!: string;
+  @IsString() @MinLength(2) @MaxLength(10) shortName!: string;
   @IsUUID() championshipId!: string;
+  @IsOptional() @IsString() shieldUrl?: string;
+  @IsOptional() @IsUUID() groupId?: string;
 }
 
 class UpdateTeamDto {
   @IsOptional() @IsString() @MinLength(2) name?: string;
-  @IsOptional() @IsString() @MinLength(2) @MaxLength(5) shortName?: string;
+  @IsOptional() @IsString() @MinLength(2) @MaxLength(10) shortName?: string;
   @IsOptional() @IsUUID() championshipId?: string;
+  @IsOptional() @IsString() shieldUrl?: string;
+  @IsOptional() @IsUUID() groupId?: string;
 }
 
 @Controller('teams')

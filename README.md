@@ -1,177 +1,110 @@
 # Liga Certa
 
-Sistema SaaS de gestão de campeonatos esportivos — frontend React + backend NestJS.
+Sistema de gestão de campeonatos esportivos — mobile-first — com contas de organização e times, súmulas, relatórios e logos no Cloudflare R2.
 
 ## Stack
 
 | Camada | Tecnologias |
 |--------|-------------|
-| **Frontend** | React, TypeScript, Vite, TailwindCSS, Shadcn/UI, TanStack Query, React Hook Form, Zod, Framer Motion |
-| **Backend** | NestJS, Prisma ORM, JWT, Bcrypt |
-| **Banco** | MySQL (desacoplado — troca para PostgreSQL/SQL Server apenas via datasource Prisma) |
+| **Frontend** | React, TypeScript, Vite, TailwindCSS, TanStack Query |
+| **Backend** | NestJS, Prisma ORM, JWT |
+| **Banco** | **PostgreSQL / Neon** |
+| **Imagens** | **Cloudflare R2** (`liga-certa-logos`) |
+| **Hospedagem alvo** | Neon + Cloudflare (Pages + Worker de mídia) |
 
-## Estrutura do projeto
+## Estrutura
 
 ```
 liga_certa/
 ├── apps/
-│   ├── web/          # Frontend React (porta 5173)
-│   └── api/          # Backend NestJS (porta 3000)
-├── docs/             # Documentação UX/UI e arquitetura
-└── package.json      # Monorepo npm workspaces
+│   ├── web/            # Frontend React
+│   ├── api/            # Backend NestJS
+│   └── media-worker/   # Worker Cloudflare (upload logos R2)
+├── docs/
+└── package.json
 ```
 
----
-
-## Como iniciar o projeto
+## Como iniciar
 
 ### Pré-requisitos
 
-- [Node.js](https://nodejs.org/) **20+**
-- [npm](https://www.npmjs.com/) **10+**
-- [MySQL](https://www.mysql.com/) **8+** em execução
-- [Git](https://git-scm.com/)
+- Node.js 20+
+- Docker (Postgres local) **ou** connection string Neon
+- npm 10+
 
-### 1. Clonar o repositório
-
-```bash
-git clone https://github.com/HevertonGuimaraes/Liga_Certa.git
-cd Liga_Certa
-```
-
-### 2. Instalar dependências
-
-Na raiz do monorepo:
+### 1. Instalar
 
 ```bash
 npm install
 npm run setup
 ```
 
-O comando `npm run setup` cria `apps/api/.env` e `apps/web/.env` a partir dos exemplos (se ainda não existirem).
+### 2. Variáveis de ambiente
 
-> **Erro `DATABASE_URL not found`?** Execute `npm run setup` — o arquivo `.env` não vai para o GitHub por segurança.
-
-### 3. Configurar variáveis de ambiente (se necessário)
-
-Se quiser alterar senha do MySQL ou JWT, edite os arquivos criados:
-
-**Backend** — `apps/api/.env`:
+`apps/api/.env`:
 
 ```env
-DATABASE_URL="mysql://USUARIO:SENHA@localhost:3306/liga_certa"
+DATABASE_URL="postgresql://liga:liga@localhost:5432/liga_certa?schema=public"
 JWT_SECRET="sua-chave-secreta-forte"
 JWT_EXPIRES_IN="7d"
 PORT=3000
+R2_PUBLIC_BASE_URL="https://pub-e3b287d630ed4ff89e26a007f47741e1.r2.dev"
 ```
 
-**Frontend** — `apps/web/.env` (já criado pelo setup):
+Para Neon, use a URL com `?sslmode=require`.
+
+`apps/web/.env`:
 
 ```env
 VITE_API_URL=http://localhost:3000/api
+VITE_MEDIA_URL=http://localhost:8787
 ```
 
-### 4. Criar banco e schema (MySQL)
-
-**Opção recomendada** — script automatizado na raiz do projeto:
+### 3. Banco
 
 ```bash
-# MySQL já rodando (local ou Docker)
-npm run db:setup
+# Postgres local via Docker
+npm run db:setup -- --docker
 
-# Sobe o MySQL via Docker Compose e aplica tudo
-npm run db:setup:docker
+# ou só migrations (Neon / Postgres já no ar)
+npm run db:migrate:deploy
+npm run seed
 ```
 
-O script:
-1. Cria o banco `liga_certa` (utf8mb4), se ainda não existir
-2. Gera o Prisma Client
-3. Aplica as migrations (`prisma migrate deploy`)
-
-**Alternativa manual** — no MySQL:
-
-```sql
-CREATE DATABASE liga_certa CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
-
-Depois:
-
-```bash
-npm run db:generate
-npm run db:migrate
-```
-
-Na primeira migration interativa, informe um nome (ex.: `init`) quando solicitado.
-
-### 5. Subir a aplicação
-
-Abra **dois terminais** na raiz do projeto:
-
-**Terminal 1 — API:**
+### 4. Subir
 
 ```bash
 npm run dev:api
-```
-
-API disponível em: http://localhost:3000/api
-
-**Terminal 2 — Frontend:**
-
-```bash
 npm run dev:web
+# opcional: npm run dev:media
 ```
 
-Frontend disponível em: http://localhost:5173
+- Web: http://localhost:5173  
+- API: http://localhost:3000/api
 
-### 6. Primeiro acesso
+### Contas demo (após seed)
 
-1. Acesse http://localhost:5173/register
-2. Crie uma conta
-3. Faça login em http://localhost:5173/login
-4. Use o dashboard para gerenciar campeonatos, times, atletas e partidas
+| E-mail | Senha | Papel |
+|--------|-------|-------|
+| admin@ligacerta.app | admin123 | Admin |
+| org@ligacerta.app | admin123 | Organização |
+| time@ligacerta.app | admin123 | Time |
 
----
+## Funcionalidades
 
-## Scripts disponíveis
+- Lista de atletas, confrontos e comissão técnica
+- Conta de time (cadastro de atletas/comissão) e conta admin/organização (placares, súmulas)
+- Criação de torneio: **liga**, **copa** ou **grupos + mata-mata**
+- Seleção de equipes cadastradas ao criar partida
+- Incluir/editar placares, tabela e artilharia
+- Súmulas por confronto
+- Relatórios por rodada: HTML/imprimir/PDF, CSV/Excel, texto
+- Logos dos times no Cloudflare R2
 
-| Comando | Descrição |
-|---------|-----------|
-| `npm run setup` | Cria `apps/api/.env` e `apps/web/.env` a partir dos exemplos |
-| `npm run dev:web` | Inicia o frontend em modo desenvolvimento |
-| `npm run dev:api` | Inicia a API NestJS em modo watch |
-| `npm run build:web` | Build de produção do frontend |
-| `npm run build:api` | Build de produção da API |
-| `npm run db:setup` | Cria o banco MySQL e aplica o schema (migrations) |
-| `npm run db:setup:docker` | Sobe MySQL no Docker + cria banco e schema |
-| `npm run db:generate` | Gera o Prisma Client |
-| `npm run db:migrate` | Executa migrations no banco (modo dev) |
-| `npm run db:studio` | Abre o Prisma Studio (GUI do banco) |
+## Deploy
 
----
-
-## Módulos da API
-
-- **auth** — Login, cadastro, recuperação de senha (JWT)
-- **users** — Usuários e perfis (ADMIN, ORGANIZER, VIEWER)
-- **championships** — Campeonatos
-- **teams** — Times
-- **players** — Atletas
-- **coaches** — Técnicos
-- **matches** — Partidas
-- **standings** — Classificação
-- **statistics** — Estatísticas e artilharia
-- **public** — Links públicos (torcida, time, campeonato)
-
----
-
-## Documentação adicional
-
-- [Deploy no Railway](docs/DEPLOY-RAILWAY.md)
-- [Auditoria UX/UI](docs/UX-UI-AUDIT.md)
-- [Arquitetura](docs/ARCHITECTURE.md)
-
----
+Veja [docs/DEPLOY-NEON-CLOUDFLARE.md](docs/DEPLOY-NEON-CLOUDFLARE.md).
 
 ## Licença
 
-Proprietário — Heverton Guimarães
+Proprietário — Heverton Guimarães / Luiz Felipe Freitas Aguiar

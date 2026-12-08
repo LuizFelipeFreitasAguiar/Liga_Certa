@@ -14,6 +14,7 @@ const schema = z.object({
   email: z.string().email('E-mail inválido'),
   password: z.string().min(6, 'Mínimo 6 caracteres'),
   confirmPassword: z.string(),
+  role: z.enum(['ORGANIZER', 'TEAM']),
 }).refine((d) => d.password === d.confirmPassword, {
   message: 'Senhas não conferem',
   path: ['confirmPassword'],
@@ -30,10 +31,17 @@ export default function RegisterPage() {
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
+    defaultValues: { role: 'ORGANIZER' },
   });
 
   const mutation = useMutation({
-    mutationFn: (data: FormData) => api.post('/auth/register', { name: data.name, email: data.email, password: data.password }),
+    mutationFn: (data: FormData) =>
+      api.post('/auth/register', {
+        name: data.name,
+        email: data.email,
+        password: data.password,
+        role: data.role,
+      }),
     onSuccess: () => navigate('/login'),
   });
 
@@ -53,6 +61,14 @@ export default function RegisterPage() {
           <label className="font-display text-xl font-semibold text-white sm:text-2xl">E-mail</label>
           <input type="email" placeholder="Digite seu melhor e-mail" className="liga-input-dark mt-3" {...register('email')} />
           {errors.email && <p className="mt-2 text-sm text-red-400">{errors.email.message}</p>}
+        </div>
+        <div>
+          <label className="font-display text-xl font-semibold text-white sm:text-2xl">Tipo de conta</label>
+          <select className="liga-input-dark mt-3 appearance-none" {...register('role')}>
+            <option value="ORGANIZER">Organização (ORGANIZER)</option>
+            <option value="TEAM">Time (TEAM)</option>
+          </select>
+          {errors.role && <p className="mt-2 text-sm text-red-400">{errors.role.message}</p>}
         </div>
         <div>
           <label className="font-display text-xl font-semibold text-white sm:text-2xl">Senha</label>

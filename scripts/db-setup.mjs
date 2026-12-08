@@ -1,11 +1,11 @@
 /**
- * Cria o banco MySQL e aplica o schema (Prisma migrations).
+ * Garante Postgres e aplica o schema (Prisma migrations).
  *
  * Uso:
  *   npm run db:setup
- *   npm run db:setup -- --docker   # sobe o MySQL via docker compose antes
+ *   npm run db:setup -- --docker   # sobe Postgres via docker compose
  *
- * Requer DATABASE_URL em apps/api/.env (ou variável de ambiente).
+ * Requer DATABASE_URL em apps/api/.env (Neon ou local).
  */
 import { readFileSync, existsSync } from 'fs';
 import { join, dirname } from 'path';
@@ -15,14 +15,6 @@ import { spawnSync } from 'child_process';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..');
 const API_DIR = join(ROOT, 'apps', 'api');
-
-const DEFAULTS = {
-  host: 'localhost',
-  port: 3306,
-  user: 'root',
-  password: 'password',
-  database: 'liga_certa',
-};
 
 function loadDatabaseUrl() {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL;
@@ -52,17 +44,17 @@ function parseDatabaseUrl(rawUrl) {
     process.exit(1);
   }
 
-  if (url.protocol !== 'mysql:') {
-    console.error('\n❌ DATABASE_URL deve usar o protocolo mysql://\n');
+  if (!['postgresql:', 'postgres:'].includes(url.protocol)) {
+    console.error('\n❌ DATABASE_URL deve usar postgresql:// (Neon ou Postgres local)\n');
     process.exit(1);
   }
 
   return {
-    host: url.hostname || DEFAULTS.host,
-    port: url.port ? Number(url.port) : DEFAULTS.port,
-    user: decodeURIComponent(url.username || DEFAULTS.user),
-    password: decodeURIComponent(url.password || DEFAULTS.password),
-    database: url.pathname.replace(/^\//, '') || DEFAULTS.database,
+    host: url.hostname || 'localhost',
+    port: url.port ? Number(url.port) : 5432,
+    user: decodeURIComponent(url.username || 'liga'),
+    password: decodeURIComponent(url.password || 'liga'),
+    database: url.pathname.replace(/^\//, '').split('?')[0] || 'liga_certa',
   };
 }
 
@@ -90,124 +82,33 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function startDockerMysql() {
-  console.log('🐳 Subindo MySQL via docker compose...');
-  run('docker', ['compose', 'up', '-d', 'mysql'], { cwd: ROOT });
-  console.log('⏳ Aguardando MySQL ficar pronto...');
+async function startDockerPostgres() {
+  console.log('🐳 Subindo Postgres via docker compose...');
+  run('docker', ['compose', 'up', '-d', 'postgres'], { cwd: ROOT });
+  console.log('⏳ Aguardando Postgres ficar pronto...');
 
   for (let attempt = 1; attempt <= 30; attempt++) {
-    const health = runCapture('docker', ['compose', 'ps', '--format', 'json', 'mysql'], { cwd: ROOT });
-    if (health.stdout?.includes('"Health":"healthy"') || health.stdout?.includes('"State":"running"')) {
-      const ping = runCapture('docker', [
-        'compose',
-        'exec',
-        '-T',
-        'mysql',
-        'mysqladmin',
-        'ping',
-        '-h',
-        'localhost',
-        '-uroot',
-        '-ppassword',
-        '--silent',
-      ], { cwd: ROOT });
+    const ping = runCapture('docker', [
+      'compose',
+      'exec',
+      '-T',
+      'postgres',
+      'pg_isready',
+      '-U',
+      'liga',
+      '-d',
+      'liga_certa',
+    ], { cwd: ROOT });
 
-      if (ping.status === 0) {
-        console.log('   MySQL pronto.\n');
-        return;
-      }
+    if (ping.status === 0) {
+      console.log('   Postgres pronto.\n');
+      return;
     }
 
     await sleep(2000);
   }
 
-  console.error('\n❌ MySQL não respondeu a tempo. Verifique: docker compose logs mysql\n');
-  process.exit(1);
-}
-
-async function createDatabaseWithMysql2(config) {
-  let mysql;
-  try {
-    mysql = await import('mysql2/promise');
-  } catch {
-    return false;
-  }
-
-  const connection = await mysql.createConnection({
-    host: config.host,
-    port: config.port,
-    user: config.user,
-    password: config.password,
-    multipleStatements: true,
-  });
-
-  try {
-    await connection.query(
-      `CREATE DATABASE IF NOT EXISTS \`${config.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
-    );
-    return true;
-  } finally {
-    await connection.end();
-  }
-}
-
-function createDatabaseViaDocker(config) {
-  const sql = `CREATE DATABASE IF NOT EXISTS \`${config.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`;
-  const result = runCapture('docker', [
-    'compose',
-    'exec',
-    '-T',
-    'mysql',
-    'mysql',
-    `-u${config.user}`,
-    `-p${config.password}`,
-    '-e',
-    sql,
-  ], { cwd: ROOT });
-
-  return result.status === 0;
-}
-
-function createDatabaseViaCli(config) {
-  const sql = `CREATE DATABASE IF NOT EXISTS \`${config.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`;
-  const result = runCapture('mysql', [
-    `-h${config.host}`,
-    `-P${config.port}`,
-    `-u${config.user}`,
-    `-p${config.password}`,
-    '-e',
-    sql,
-  ]);
-
-  return result.status === 0;
-}
-
-async function createDatabase(config) {
-  console.log(`🔄 Criando banco "${config.database}" (se não existir)...`);
-
-  if (await createDatabaseWithMysql2(config)) {
-    console.log('   Banco garantido via mysql2.\n');
-    return;
-  }
-
-  if (createDatabaseViaDocker(config)) {
-    console.log('   Banco garantido via docker compose.\n');
-    return;
-  }
-
-  if (createDatabaseViaCli(config)) {
-    console.log('   Banco garantido via cliente mysql.\n');
-    return;
-  }
-
-  console.error('\n❌ Não foi possível criar o banco automaticamente.');
-  console.error('   Opções:');
-  console.error('   1. npm run db:setup -- --docker');
-  console.error('   2. Instale mysql2: npm install -D mysql2');
-  console.error('   3. Crie manualmente no MySQL:');
-  console.error(
-    `      CREATE DATABASE \`${config.database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\n`,
-  );
+  console.error('\n❌ Postgres não respondeu a tempo. Verifique: docker compose logs postgres\n');
   process.exit(1);
 }
 
@@ -220,22 +121,19 @@ function applySchema() {
 
   console.log('\n✅ Banco e schema prontos.');
   console.log(`   Database: ${process.env.DATABASE_URL?.replace(/:([^:@/]+)@/, ':***@') ?? '(apps/api/.env)'}`);
-  console.log('   Próximo passo: npm run dev:api\n');
+  console.log('   Próximo passo: npm run seed && npm run dev:api\n');
 }
 
 async function main() {
   const useDocker = process.argv.includes('--docker');
 
   if (useDocker) {
-    await startDockerMysql();
+    await startDockerPostgres();
   }
 
   const databaseUrl = loadDatabaseUrl();
-  const config = parseDatabaseUrl(databaseUrl);
-
+  parseDatabaseUrl(databaseUrl);
   process.env.DATABASE_URL = databaseUrl;
-
-  await createDatabase(config);
   applySchema();
 }
 

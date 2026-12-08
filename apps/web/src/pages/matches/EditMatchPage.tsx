@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -15,11 +15,14 @@ import {
 } from '@/components/layout/FigmaAppUI';
 import { LoadingState } from '@/design-system/components';
 import api from '@/api/client';
+import type { Team } from '@/types';
 
 const schema = z.object({
+  championshipId: z.string().uuid().optional(),
   homeTeamId: z.string().uuid(),
   awayTeamId: z.string().uuid(),
   scheduledAt: z.string().min(1),
+  roundNumber: z.coerce.number().int().min(1).optional(),
   homeScore: z.coerce.number().int().min(0).optional(),
   awayScore: z.coerce.number().int().min(0).optional(),
   status: z.enum(['SCHEDULED', 'LIVE', 'FINISHED', 'CANCELLED']),
@@ -40,27 +43,41 @@ export default function EditMatchPage() {
 
   const { data: teams } = useQuery({
     queryKey: ['teams'],
-    queryFn: () => api.get('/teams').then((r) => r.data),
+    queryFn: () => api.get<Team[]>('/teams').then((r) => r.data),
   });
 
-  const { register, handleSubmit, reset, formState: { errors } } = useForm<FormData>({
+  const { data: championships } = useQuery({
+    queryKey: ['championships'],
+    queryFn: () => api.get('/championships').then((r) => r.data),
+  });
+
+  const { register, handleSubmit, reset, control, setValue, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
   });
+
+  const championshipId = useWatch({ control, name: 'championshipId' });
+  const filteredTeams = (teams ?? []).filter((t) => !championshipId || t.championshipId === championshipId);
 
   useEffect(() => {
     if (data) {
       const dt = new Date(data.scheduledAt);
       const local = new Date(dt.getTime() - dt.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      const champId =
+        data.championshipId ??
+        data.homeTeam?.championshipId ??
+        teams?.find((t) => t.id === data.homeTeamId)?.championshipId;
       reset({
+        championshipId: champId,
         homeTeamId: data.homeTeamId,
         awayTeamId: data.awayTeamId,
         scheduledAt: local,
+        roundNumber: data.roundNumber ?? data.round?.number ?? 1,
         homeScore: data.homeScore ?? undefined,
         awayScore: data.awayScore ?? undefined,
         status: data.status,
       });
     }
-  }, [data, reset]);
+  }, [data, reset, teams]);
 
   const mutation = useMutation({
     mutationFn: (form: FormData) =>
@@ -79,19 +96,39 @@ export default function EditMatchPage() {
 
   return (
     <div>
-      <AppPageHeader title="Editar Partida" />
+      <AppPageHeader title="Editar Partida" description="Ajuste placar e dados da partida." />
       <FigmaPanel className="max-w-2xl">
         <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-6">
+          <FigmaFormField label="Campeonato">
+            <FigmaSelect
+              {...register('championshipId')}
+              onChange={(e) => {
+                setValue('championshipId', e.target.value);
+                setValue('homeTeamId', '' as FormData['homeTeamId']);
+                setValue('awayTeamId', '' as FormData['awayTeamId']);
+              }}
+            >
+              <option value="">Selecione...</option>
+              {championships?.map((c: { id: string; name: string }) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </FigmaSelect>
+          </FigmaFormField>
+          <FigmaFormField label="Rodada" error={errors.roundNumber?.message}>
+            <FigmaInput type="number" min={1} inputMode="numeric" {...register('roundNumber')} />
+          </FigmaFormField>
           <FigmaFormField label="Mandante" error={errors.homeTeamId?.message}>
             <FigmaSelect {...register('homeTeamId')}>
-              {teams?.map((t: { id: string; name: string }) => (
+              <option value="">Selecione...</option>
+              {filteredTeams.map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
               ))}
             </FigmaSelect>
           </FigmaFormField>
           <FigmaFormField label="Visitante" error={errors.awayTeamId?.message}>
             <FigmaSelect {...register('awayTeamId')}>
-              {teams?.map((t: { id: string; name: string }) => (
+              <option value="">Selecione...</option>
+              {filteredTeams.map((t) => (
                 <option key={t.id} value={t.id}>{t.name}</option>
               ))}
             </FigmaSelect>
@@ -99,13 +136,18 @@ export default function EditMatchPage() {
           <FigmaFormField label="Data e hora" error={errors.scheduledAt?.message}>
             <FigmaInput type="datetime-local" {...register('scheduledAt')} />
           </FigmaFormField>
-          <div className="grid gap-6 sm:grid-cols-2">
-            <FigmaFormField label="Gols mandante">
-              <FigmaInput type="number" min={0} {...register('homeScore')} />
-            </FigmaFormField>
-            <FigmaFormField label="Gols visitante">
-              <FigmaInput type="number" min={0} {...register('awayScore')} />
-            </FigmaFormField>
+          <div className="rounded-xl border border-liga-blue/30 bg-liga-blue/10 p-4">
+            <p className="mb-3 font-display text-sm font-semibold uppercase tracking-wide text-liga-blue">
+              Placar rápido
+            </p>
+            <div className="grid grid-cols-2 gap-4">
+              <FigmaFormField label="Gols mandante">
+                <FigmaInput type="number" min={0} inputMode="numeric" className="liga-input-dark text-center text-3xl font-bold" {...register('homeScore')} />
+              </FigmaFormField>
+              <FigmaFormField label="Gols visitante">
+                <FigmaInput type="number" min={0} inputMode="numeric" className="liga-input-dark text-center text-3xl font-bold" {...register('awayScore')} />
+              </FigmaFormField>
+            </div>
           </div>
           <FigmaFormField label="Status">
             <FigmaSelect {...register('status')}>

@@ -15,14 +15,19 @@ export class AuthService {
     const existing = await this.users.findByEmail(dto.email);
     if (existing) throw new ConflictException('E-mail já cadastrado');
 
+    const allowedRoles = new Set(['ORGANIZER', 'TEAM', 'VIEWER']);
+    const role = dto.role && allowedRoles.has(dto.role) ? dto.role : 'ORGANIZER';
+
     const passwordHash = await bcrypt.hash(dto.password, 10);
     const user = await this.users.create({
       name: dto.name,
       email: dto.email,
       passwordHash,
+      role: role as never,
+      ...(dto.teamId ? { teamId: dto.teamId } : {}),
     });
 
-    return { id: user.id, email: user.email, name: user.name };
+    return { id: user.id, email: user.email, name: user.name, role: user.role, teamId: user.teamId };
   }
 
   async login(dto: LoginDto) {
@@ -36,9 +41,19 @@ export class AuthService {
       sub: user.id,
       email: user.email,
       role: user.role,
+      teamId: user.teamId,
     });
 
-    return { accessToken, user: { id: user.id, name: user.name, email: user.email, role: user.role } };
+    return {
+      accessToken,
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        teamId: user.teamId,
+      },
+    };
   }
 
   async forgotPassword(email: string) {
