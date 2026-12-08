@@ -71,6 +71,8 @@ model User {
   maxTeams       Int       @default(4) @map("max_teams")
   /// Fim da validade do plano pago; null = gratuito / sem expiração especial
   planExpiresAt  DateTime? @map("plan_expires_at")
+  /// Senha temporária: obriga troca no próximo login
+  mustChangePassword Boolean @default(false) @map("must_change_password")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
   deletedAt      DateTime? @map("deleted_at")

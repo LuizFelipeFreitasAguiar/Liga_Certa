@@ -39,6 +39,7 @@ const EditGoalPage = lazy(() => import('@/pages/standings/EditGoalPage'));
 const PublicPage = lazy(() => import('@/pages/public/PublicPage'));
 const TutorialPage = lazy(() => import('@/pages/TutorialPage'));
 const AdminPlansPage = lazy(() => import('@/pages/admin/AdminPlansPage'));
+const ChangePasswordPage = lazy(() => import('@/pages/auth/ChangePasswordPage'));
 
 export const router = createBrowserRouter([
   { path: '/', element: <HomePage /> },
@@ -47,6 +48,14 @@ export const router = createBrowserRouter([
   { path: '/register', element: <RegisterPage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/p/:slug', element: <PublicPage /> },
+  {
+    path: '/change-password',
+    element: (
+      <ProtectedRoute>
+        <ChangePasswordPage />
+      </ProtectedRoute>
+    ),
+  },
   {
     element: (
       <ProtectedRoute>

@@ -7,6 +7,7 @@ export interface User {
   role: UserRole;
   avatarUrl?: string;
   teamId?: string;
+  mustChangePassword?: boolean;
   createdAt: string;
 }
 

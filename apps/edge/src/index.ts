@@ -19,6 +19,13 @@ function uuid() {
   return crypto.randomUUID();
 }
 
+/** Senha temporária legível (sem caracteres ambíguos) */
+function generateTempPassword(length = 10) {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = crypto.getRandomValues(new Uint8Array(length));
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
 function slugify(name: string, id: string) {
   const base = name
     .toLowerCase()
@@ -112,8 +119,8 @@ app.post('/api/auth/register', async (c) => {
   // Organização começa no gratuito (4 times). Conta de time é livre.
   const maxTeams = role === 'ORGANIZER' ? 4 : 0;
   await db`
-    insert into users (id, name, email, password_hash, role, team_id, max_teams, created_at, updated_at)
-    values (${id}, ${body.name}, ${body.email}, ${passwordHash}, ${role}::"UserRole", ${body.teamId ?? null}, ${maxTeams}, ${now}, ${now})
+    insert into users (id, name, email, password_hash, role, team_id, max_teams, must_change_password, created_at, updated_at)
+    values (${id}, ${body.name}, ${body.email}, ${passwordHash}, ${role}::"UserRole", ${body.teamId ?? null}, ${maxTeams}, false, ${now}, ${now})
   `;
   return c.json({ id, email: body.email, name: body.name, role, teamId: body.teamId ?? null, maxTeams }, 201);
 });
@@ -122,7 +129,7 @@ app.post('/api/auth/login', async (c) => {
   const body = await c.req.json<{ email: string; password: string }>();
   const db = c.get('sql');
   const rows = await db`
-    select id, name, email, password_hash, role, team_id, max_teams, plan_expires_at
+    select id, name, email, password_hash, role, team_id, max_teams, plan_expires_at, must_change_password
     from users where email = ${body.email} and deleted_at is null limit 1
   `;
   if (!rows.length) return c.json({ message: 'Credenciais inválidas' }, 401);
@@ -139,15 +146,18 @@ app.post('/api/auth/login', async (c) => {
   const plan = String(user.role) === 'ORGANIZER' || String(user.role) === 'ADMIN'
     ? await getOwnerPlan(db, authUser.userId)
     : null;
+  const mustChangePassword = Boolean(user.must_change_password);
   return c.json(
     {
       accessToken,
+      mustChangePassword,
       user: {
         id: authUser.userId,
         name: user.name,
         email: authUser.email,
         role: authUser.role,
         teamId: authUser.teamId,
+        mustChangePassword,
         maxTeams: plan?.effectiveMaxTeams ?? user.max_teams ?? null,
         planExpiresAt: plan?.planExpiresAt ?? null,
         usedTeams: plan?.usedTeams ?? null,
@@ -160,7 +170,7 @@ app.post('/api/auth/login', async (c) => {
 
 app.post('/api/auth/forgot-password', async (c) => {
   await c.req.json().catch(() => ({}));
-  return c.json({ message: 'Se o e-mail existir, instruções foram enviadas.' });
+  return c.json({ message: 'Se o e-mail existir, instruções foram enviadas. Se precisar, peça ao admin para resetar a senha.' });
 });
 
 const api = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -1608,19 +1618,138 @@ api.post('/admin/organizations/unlock', async (c) => {
   const maxTeams = Math.max(FREE_TEAM_QUOTA, Number(body.maxTeams || FREE_TEAM_QUOTA));
   const planDays = Number(body.planDays ?? 60);
   const found = await db`
-    select id from users
+    select id, name, email from users
     where lower(email) = ${email} and role = 'ORGANIZER'::"UserRole" and deleted_at is null
     limit 1
   `;
   if (!found.length) return c.json({ message: 'Nenhuma organização com este e-mail. Peça para criar a conta primeiro.' }, 404);
   const expiresIso = new Date(Date.now() + planDays * 24 * 60 * 60 * 1000).toISOString();
   const now = new Date().toISOString();
+  const temporaryPassword = generateTempPassword(10);
+  const passwordHash = await hashPassword(temporaryPassword);
   await db`
-    update users set max_teams = ${maxTeams}, plan_expires_at = ${expiresIso}, updated_at = ${now}
+    update users set
+      max_teams = ${maxTeams},
+      plan_expires_at = ${expiresIso},
+      password_hash = ${passwordHash},
+      must_change_password = true,
+      updated_at = ${now}
     where id = ${found[0].id}
   `;
   const plan = await getOwnerPlan(db, String(found[0].id));
-  return c.json({ message: `Liberado ${maxTeams} times por ${planDays} dias.`, plan });
+  return c.json({
+    message: `Liberado ${maxTeams} times por ${planDays} dias. Senha temporária gerada — deve ser trocada no primeiro login.`,
+    plan,
+    temporaryPassword,
+    email: found[0].email,
+    name: found[0].name,
+    mustChangePassword: true,
+  });
+});
+
+api.get('/admin/users', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'ADMIN') return c.json({ message: 'Apenas admin.' }, 403);
+  const db = c.get('sql');
+  const roleFilter = c.req.query('role'); // ORGANIZER | TEAM | all
+  const rows =
+    roleFilter === 'ORGANIZER' || roleFilter === 'TEAM'
+      ? await db`
+          select id, name, email, role, must_change_password, max_teams, plan_expires_at, created_at, team_id
+          from users
+          where deleted_at is null and role = ${roleFilter}::"UserRole"
+          order by created_at desc
+        `
+      : await db`
+          select id, name, email, role, must_change_password, max_teams, plan_expires_at, created_at, team_id
+          from users
+          where deleted_at is null and role in ('ORGANIZER'::"UserRole", 'TEAM'::"UserRole")
+          order by role asc, created_at desc
+        `;
+  return c.json(
+    rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      role: r.role,
+      teamId: r.team_id,
+      mustChangePassword: Boolean(r.must_change_password),
+      maxTeams: r.max_teams,
+      planExpiresAt: r.plan_expires_at,
+      createdAt: r.created_at,
+    })),
+  );
+});
+
+api.post('/admin/users/reset-password', async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'ADMIN') return c.json({ message: 'Apenas admin.' }, 403);
+  const db = c.get('sql');
+  const body = await c.req.json<{ email?: string; userId?: string }>();
+  const email = (body.email || '').trim().toLowerCase();
+  const rows = body.userId
+    ? await db`
+        select id, name, email, role from users
+        where id = ${body.userId} and deleted_at is null
+          and role in ('ORGANIZER'::"UserRole", 'TEAM'::"UserRole")
+        limit 1
+      `
+    : email
+      ? await db`
+          select id, name, email, role from users
+          where lower(email) = ${email} and deleted_at is null
+            and role in ('ORGANIZER'::"UserRole", 'TEAM'::"UserRole")
+          limit 1
+        `
+      : [];
+  if (!rows.length) return c.json({ message: 'Usuário (organização ou time) não encontrado.' }, 404);
+  const temporaryPassword = generateTempPassword(10);
+  const passwordHash = await hashPassword(temporaryPassword);
+  const now = new Date().toISOString();
+  await db`
+    update users set
+      password_hash = ${passwordHash},
+      must_change_password = true,
+      updated_at = ${now}
+    where id = ${rows[0].id}
+  `;
+  return c.json({
+    message: 'Senha temporária gerada. O usuário deve trocar no próximo login.',
+    temporaryPassword,
+    email: rows[0].email,
+    name: rows[0].name,
+    role: rows[0].role,
+    mustChangePassword: true,
+  });
+});
+
+api.post('/auth/change-password', async (c) => {
+  const user = c.get('user');
+  const db = c.get('sql');
+  const body = await c.req.json<{ currentPassword?: string; newPassword: string }>();
+  const newPassword = (body.newPassword || '').trim();
+  if (newPassword.length < 6) return c.json({ message: 'Nova senha: mínimo 6 caracteres.' }, 400);
+  const rows = await db`
+    select id, password_hash, must_change_password
+    from users where id = ${user.userId} and deleted_at is null limit 1
+  `;
+  if (!rows.length) return c.json({ message: 'Usuário não encontrado.' }, 404);
+  const mustChange = Boolean(rows[0].must_change_password);
+  if (!mustChange) {
+    if (!body.currentPassword) return c.json({ message: 'Informe a senha atual.' }, 400);
+    const ok = await verifyPassword(String(body.currentPassword), String(rows[0].password_hash));
+    if (!ok) return c.json({ message: 'Senha atual incorreta.' }, 401);
+  } else if (body.currentPassword) {
+    const ok = await verifyPassword(String(body.currentPassword), String(rows[0].password_hash));
+    if (!ok) return c.json({ message: 'Senha temporária incorreta.' }, 401);
+  }
+  const passwordHash = await hashPassword(newPassword);
+  const now = new Date().toISOString();
+  await db`
+    update users set password_hash = ${passwordHash}, must_change_password = false, updated_at = ${now}
+    where id = ${user.userId}
+  `;
+  return c.json({ message: 'Senha atualizada.', mustChangePassword: false });
 });
 
 // Logo upload on same worker

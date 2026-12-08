@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
-import { isAuthenticated, setAuthUser } from '@/utils/auth';
+import { isAuthenticated, mustChangePassword, setAuthUser } from '@/utils/auth';
 import { useMutation } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { FigmaAuthShell } from '@/components/layout/FigmaAuthShell';
@@ -20,7 +20,8 @@ export default function LoginPage() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (isAuthenticated()) navigate('/dashboard', { replace: true });
+    if (!isAuthenticated()) return;
+    navigate(mustChangePassword() ? '/change-password' : '/dashboard', { replace: true });
   }, [navigate]);
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
@@ -31,8 +32,9 @@ export default function LoginPage() {
     mutationFn: (data: FormData) => api.post('/auth/login', data),
     onSuccess: (res) => {
       localStorage.setItem('liga_certa_token', res.data.accessToken);
-      if (res.data.user) setAuthUser(res.data.user);
-      navigate('/dashboard');
+      const mustChange = Boolean(res.data.mustChangePassword || res.data.user?.mustChangePassword);
+      if (res.data.user) setAuthUser({ ...res.data.user, mustChangePassword: mustChange });
+      navigate(mustChange ? '/change-password' : '/dashboard', { replace: true });
     },
   });
 

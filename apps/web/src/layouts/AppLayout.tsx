@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cn } from '@/utils/cn';
-import { clearAuthToken, getAuthRole, getAuthToken, getAuthUser } from '@/utils/auth';
+import { clearAuthToken, getAuthRole, getAuthToken, getAuthUser, mustChangePassword } from '@/utils/auth';
 import { AppPageBackground, MarketingHeader } from '@/components/layout/MarketingLayout';
 import { ROLE_LABELS, isOrgRole } from '@/utils/labels';
 import type { UserRole } from '@/types';
@@ -134,7 +134,11 @@ export function AppLayout() {
 
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const token = getAuthToken();
+  const location = useLocation();
   if (!token) return <Navigate to="/login" replace />;
+  if (mustChangePassword() && location.pathname !== '/change-password') {
+    return <Navigate to="/change-password" replace />;
+  }
   return <>{children}</>;
 }
 
