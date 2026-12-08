@@ -2,6 +2,7 @@ import { MarketingHeader, HeroBackground } from '@/components/layout/MarketingLa
 import { HomeHeroSection } from '@/components/marketing/HomeHeroSection';
 import { HomeFeaturesSection } from '@/components/marketing/HomeFeaturesSection';
 import { FeaturedChampionshipsSection } from '@/components/marketing/FeaturedChampionshipsSection';
+import { HomePricingSection } from '@/components/marketing/HomePricingSection';
 import { HomeContactSection } from '@/components/marketing/HomeContactSection';
 import { HomeReviewsSection } from '@/components/marketing/HomeReviewsSection';
 import { HomeFooterSection } from '@/components/marketing/HomeFooterSection';
@@ -16,6 +17,7 @@ export default function HomePage() {
 
       <HomeFeaturesSection />
       <FeaturedChampionshipsSection />
+      <HomePricingSection />
       <HomeContactSection />
       <HomeReviewsSection />
       <HomeFooterSection />

@@ -36,9 +36,13 @@ export default function CreateChampionshipPage() {
 
   const mutation = useMutation({
     mutationFn: (data: FormData) => api.post('/championships', data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['championships'] });
-      navigate('/championships');
+    onSuccess: async (res) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['championships'] }),
+        queryClient.refetchQueries({ queryKey: ['championships'] }),
+      ]);
+      const id = res.data?.id;
+      navigate(id ? `/championships/${id}` : '/championships');
     },
   });
 

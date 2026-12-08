@@ -10,6 +10,7 @@ import {
   Plus,
   ClipboardList,
   KeyRound,
+  BookOpen,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { cn } from '@/utils/cn';
@@ -36,10 +37,10 @@ const navItems: NavItem[] = [
   { to: '/championships', label: 'Campeonatos', icon: Trophy, roles: ['ADMIN', 'ORGANIZER'] },
   { to: '/championships', label: 'Meus torneios', icon: Trophy, roles: ['TEAM'] },
   { to: '/championships/join', label: 'Entrar no torneio', icon: KeyRound, roles: ['TEAM'] },
-  { to: '/teams', label: 'Times', icon: Shield, roles: ['ADMIN', 'ORGANIZER'] },
   { to: '/meu-time', label: 'Meu time', icon: Shield, roles: ['TEAM'] },
-  { to: '/players', label: 'Atletas', icon: Users },
-  { to: '/coaches', label: 'Comissão', icon: ClipboardList },
+  { to: '/players', label: 'Atletas', icon: Users, roles: ['TEAM'] },
+  { to: '/coaches', label: 'Comissão', icon: ClipboardList, roles: ['TEAM'] },
+  { to: '/tutorial', label: 'Tutorial', icon: BookOpen },
 ];
 
 export function AppLayout() {

@@ -42,20 +42,27 @@ export default function TeamManagementPage() {
   }
 
   const canEdit = isOrgRole(role) || (role === 'TEAM' && user?.teamId === id);
+  const newPlayerTo = `/players/new?teamId=${id}`;
+  const newCoachTo = `/coaches/new?teamId=${id}`;
 
   return (
     <div>
+      {data.championshipId && (
+        <Link to={`/championships/${data.championshipId}`} className="mb-4 inline-block font-display text-sm text-liga-blue hover:underline">
+          ← Voltar ao campeonato
+        </Link>
+      )}
       <AppPageHeader
         title={data.name}
-        description={`Sigla: ${data.shortName} — cadastre atletas e comissão deste time.`}
-        actionTo={canEdit ? '/players/new' : undefined}
+        description={`Sigla: ${data.shortName} — atletas e comissão só deste time.`}
+        actionTo={canEdit ? newPlayerTo : undefined}
         actionLabel={canEdit ? 'Novo atleta' : undefined}
       />
 
       {canEdit && (
         <div className="mb-6 flex flex-wrap gap-3">
-          <Link to="/players/new" className="liga-btn-primary inline-flex text-sm">Cadastrar atleta</Link>
-          <Link to="/coaches/new" className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+          <Link to={newPlayerTo} className="liga-btn-primary inline-flex text-sm">Cadastrar atleta</Link>
+          <Link to={newCoachTo} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
             Cadastrar comissão
           </Link>
           <Link to={`/teams/${id}/edit`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
@@ -82,7 +89,15 @@ export default function TeamManagementPage() {
                 {data.players.map((p: { id: string; name: string; number: number; position: string }) => (
                   <FigmaTableRow key={p.id}>
                     <FigmaTableCell>{p.number}</FigmaTableCell>
-                    <FigmaTableCell className="font-semibold">{p.name}</FigmaTableCell>
+                    <FigmaTableCell className="font-semibold">
+                      {canEdit ? (
+                        <Link to={`/players/${p.id}/edit?teamId=${id}`} className="hover:text-liga-blue hover:underline">
+                          {p.name}
+                        </Link>
+                      ) : (
+                        p.name
+                      )}
+                    </FigmaTableCell>
                     <FigmaTableCell className="text-liga-blue">{p.position}</FigmaTableCell>
                   </FigmaTableRow>
                 ))}

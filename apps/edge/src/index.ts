@@ -175,6 +175,36 @@ function requireOrg(c: { get: (k: 'user') => AuthUser; json: (b: unknown, s?: nu
   return null;
 }
 
+async function championshipOwnedBy(db: Sql, user: AuthUser, championshipId: string) {
+  if (user.role === 'ADMIN') return true;
+  const rows = await db`
+    select id from championships
+    where id = ${championshipId} and owner_id = ${user.userId} and deleted_at is null
+    limit 1
+  `;
+  return rows.length > 0;
+}
+
+async function assertChampionshipOwner(db: Sql, user: AuthUser, championshipId: string) {
+  if (await championshipOwnedBy(db, user, championshipId)) return null;
+  return { message: 'Você só gerencia campeonatos da sua organização.' };
+}
+
+async function assertTeamAccess(db: Sql, user: AuthUser, teamId: string) {
+  if (user.role === 'ADMIN') return true;
+  if (user.role === 'TEAM') return user.teamId === teamId;
+  if (user.role === 'ORGANIZER') {
+    const rows = await db`
+      select t.id from teams t
+      join championships ch on ch.id = t.championship_id
+      where t.id = ${teamId} and t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${user.userId}
+      limit 1
+    `;
+    return rows.length > 0;
+  }
+  return false;
+}
+
 // ---- Invite join (TIME) ----
 api.post('/invite/join', async (c) => {
   const user = c.get('user');
@@ -197,11 +227,39 @@ api.post('/invite/join', async (c) => {
   let teamId = user.teamId;
 
   if (teamId) {
-    await db`
-      update teams set championship_id = ${championshipId}, updated_at = ${now}
-      where id = ${teamId} and deleted_at is null
+    const current = await db`
+      select id, championship_id, name, short_name from teams
+      where id = ${teamId} and deleted_at is null limit 1
     `;
-  } else {
+    if (!current.length) {
+      teamId = null;
+    } else if (String(current[0].championship_id) === championshipId) {
+      await db`
+        insert into standings (id, team_id, championship_id, created_at, updated_at)
+        values (${uuid()}, ${teamId}, ${championshipId}, ${now}, ${now})
+        on conflict (team_id, championship_id) do update set deleted_at = null, updated_at = ${now}
+      `;
+      return c.json({
+        message: 'Seu time já participa deste torneio.',
+        teamId,
+        championshipId,
+        inviteSlug: invites[0].slug,
+      });
+    } else {
+      // Nunca move elenco de um campeonato para outro — cria inscrição nova e isolada
+      const newId = uuid();
+      const name = body.teamName?.trim() || String(current[0].name);
+      const shortName = body.shortName?.trim() || String(current[0].short_name);
+      await db`
+        insert into teams (id, name, short_name, championship_id, created_at, updated_at)
+        values (${newId}, ${name}, ${shortName}, ${championshipId}, ${now}, ${now})
+      `;
+      await db`update users set team_id = ${newId}, updated_at = ${now} where id = ${user.userId}`;
+      teamId = newId;
+    }
+  }
+
+  if (!teamId) {
     if (!body.teamName || !body.shortName) {
       return c.json({ message: 'Informe o nome e a sigla do seu time.' }, 400);
     }
@@ -231,7 +289,7 @@ api.post('/invite/join', async (c) => {
 api.get('/championships', async (c) => {
   const db = c.get('sql');
   const user = c.get('user');
-  let rows;
+  let rows: Record<string, unknown>[] = [];
   if (user.role === 'ADMIN') {
     rows = await db`select * from championships where deleted_at is null order by created_at desc`;
   } else if (user.role === 'TEAM' && user.teamId) {
@@ -342,7 +400,10 @@ api.patch('/championships/:id', async (c) => {
   if (denied) return denied;
   const body = await c.req.json<Record<string, unknown>>();
   const db = c.get('sql');
+  const user = c.get('user');
   const id = c.req.param('id');
+  const ownerErr = await assertChampionshipOwner(db, user, id);
+  if (ownerErr) return c.json(ownerErr, 403);
   const now = new Date().toISOString();
   await db`
     update championships set
@@ -373,7 +434,11 @@ api.delete('/championships/:id', async (c) => {
   const denied = requireOrg(c);
   if (denied) return denied;
   const db = c.get('sql');
-  await db`update championships set deleted_at = ${new Date().toISOString()} where id = ${c.req.param('id')}`;
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const ownerErr = await assertChampionshipOwner(db, user, id);
+  if (ownerErr) return c.json(ownerErr, 403);
+  await db`update championships set deleted_at = ${new Date().toISOString()} where id = ${id}`;
   return c.json({ message: 'Campeonato excluído' });
 });
 
@@ -430,41 +495,45 @@ api.get('/teams', async (c) => {
   const db = c.get('sql');
   const user = c.get('user');
   const championshipId = c.req.query('championshipId');
+  const mapTeam = (t: Record<string, unknown>) => ({
+    id: t.id,
+    name: t.name,
+    shortName: t.short_name,
+    shieldUrl: t.shield_url,
+    championshipId: t.championship_id,
+    groupId: t.group_id,
+  });
   if (user.role === 'TEAM') {
     if (!user.teamId) return c.json([]);
     const rows = await db`select * from teams where id = ${user.teamId} and deleted_at is null`;
-    return c.json(
-      rows.map((t) => ({
-        id: t.id,
-        name: t.name,
-        shortName: t.short_name,
-        shieldUrl: t.shield_url,
-        championshipId: t.championship_id,
-        groupId: t.group_id,
-      })),
-    );
+    return c.json(rows.map(mapTeam));
   }
-  const rows = championshipId
-    ? await db`select * from teams where deleted_at is null and championship_id = ${championshipId} order by name asc`
-    : await db`select * from teams where deleted_at is null order by name asc`;
-  return c.json(
-    rows.map((t) => ({
-      id: t.id,
-      name: t.name,
-      shortName: t.short_name,
-      shieldUrl: t.shield_url,
-      championshipId: t.championship_id,
-      groupId: t.group_id,
-    })),
-  );
+  if (championshipId) {
+    if (user.role === 'ORGANIZER' && !(await championshipOwnedBy(db, user, championshipId))) {
+      return c.json({ message: 'Campeonato de outra organização.' }, 403);
+    }
+    const rows = await db`select * from teams where deleted_at is null and championship_id = ${championshipId} order by name asc`;
+    return c.json(rows.map(mapTeam));
+  }
+  if (user.role === 'ADMIN') {
+    const rows = await db`select * from teams where deleted_at is null order by name asc`;
+    return c.json(rows.map(mapTeam));
+  }
+  const rows = await db`
+    select t.* from teams t
+    join championships ch on ch.id = t.championship_id
+    where t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${user.userId}
+    order by t.name asc
+  `;
+  return c.json(rows.map(mapTeam));
 });
 
 api.get('/teams/:id', async (c) => {
   const db = c.get('sql');
   const user = c.get('user');
   const id = c.req.param('id');
-  if (user.role === 'TEAM' && user.teamId !== id) {
-    return c.json({ message: 'Você só pode ver o seu próprio time.' }, 403);
+  if (!(await assertTeamAccess(db, user, id))) {
+    return c.json({ message: 'Você só pode ver times da sua organização ou o seu time.' }, 403);
   }
   const rows = await db`select * from teams where id = ${id} and deleted_at is null limit 1`;
   if (!rows.length) return c.json(null, 404);
@@ -496,6 +565,9 @@ api.post('/teams', async (c) => {
     groupId?: string;
   }>();
   const db = c.get('sql');
+  const user = c.get('user');
+  const ownerErr = await assertChampionshipOwner(db, user, body.championshipId);
+  if (ownerErr) return c.json(ownerErr, 403);
   const id = uuid();
   const now = new Date().toISOString();
   await db`
@@ -522,14 +594,18 @@ api.post('/teams', async (c) => {
 api.patch('/teams/:id', async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
+  const db = c.get('sql');
   if (user.role === 'TEAM' && user.teamId !== id) {
     return c.json({ message: 'Você só pode editar o seu próprio time.' }, 403);
   }
   if (user.role !== 'TEAM' && !isOrg(user)) {
     return c.json({ message: 'Sem permissão.' }, 403);
   }
+  if (!(await assertTeamAccess(db, user, id))) {
+    return c.json({ message: 'Você só edita times da sua organização.' }, 403);
+  }
   const body = await c.req.json<Record<string, unknown>>();
-  const db = c.get('sql');
+  // championshipId nunca muda via patch — evita misturar dados entre torneios
   const now = new Date().toISOString();
   await db`
     update teams set
@@ -555,25 +631,43 @@ api.delete('/teams/:id', async (c) => {
   const denied = requireOrg(c);
   if (denied) return denied;
   const db = c.get('sql');
-  await db`update teams set deleted_at = ${new Date().toISOString()} where id = ${c.req.param('id')}`;
-  return c.json({ message: 'Time excluído' });
+  const user = c.get('user');
+  const id = c.req.param('id');
+  if (!(await assertTeamAccess(db, user, id))) {
+    return c.json({ message: 'Você só remove times da sua organização.' }, 403);
+  }
+  const now = new Date().toISOString();
+  await db`update teams set deleted_at = ${now} where id = ${id}`;
+  await db`update standings set deleted_at = ${now} where team_id = ${id}`;
+  return c.json({ message: 'Time removido do campeonato' });
 });
-
-async function assertTeamAccess(db: Sql, user: AuthUser, teamId: string) {
-  if (isOrg(user)) return true;
-  if (user.role === 'TEAM' && user.teamId === teamId) return true;
-  return false;
-}
 
 // ---- Players / Coaches / Staff ----
 api.get('/players', async (c) => {
   const db = c.get('sql');
   const user = c.get('user');
-  const teamId = user.role === 'TEAM' ? user.teamId : c.req.query('teamId');
+  const teamIdQuery = c.req.query('teamId');
+  const teamId = user.role === 'TEAM' ? user.teamId : teamIdQuery;
   if (user.role === 'TEAM' && !teamId) return c.json([]);
-  const rows = teamId
-    ? await db`select * from players where deleted_at is null and team_id = ${teamId} order by number asc`
-    : await db`select * from players where deleted_at is null order by number asc`;
+  if (teamId) {
+    if (!(await assertTeamAccess(db, user, teamId))) {
+      return c.json({ message: 'Sem permissão para ver atletas deste time.' }, 403);
+    }
+    const rows = await db`select * from players where deleted_at is null and team_id = ${teamId} order by number asc`;
+    return c.json(rows.map((p) => ({ id: p.id, name: p.name, number: p.number, position: p.position, photoUrl: p.photo_url, teamId: p.team_id })));
+  }
+  if (user.role === 'ADMIN') {
+    const rows = await db`select * from players where deleted_at is null order by number asc`;
+    return c.json(rows.map((p) => ({ id: p.id, name: p.name, number: p.number, position: p.position, photoUrl: p.photo_url, teamId: p.team_id })));
+  }
+  // Organização: só atletas dos times dos seus campeonatos
+  const rows = await db`
+    select p.* from players p
+    join teams t on t.id = p.team_id
+    join championships ch on ch.id = t.championship_id
+    where p.deleted_at is null and t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${user.userId}
+    order by p.number asc
+  `;
   return c.json(rows.map((p) => ({ id: p.id, name: p.name, number: p.number, position: p.position, photoUrl: p.photo_url, teamId: p.team_id })));
 });
 
@@ -629,11 +723,26 @@ api.delete('/players/:id', async (c) => {
 api.get('/coaches', async (c) => {
   const db = c.get('sql');
   const user = c.get('user');
-  const teamId = user.role === 'TEAM' ? user.teamId : c.req.query('teamId');
+  const teamIdQuery = c.req.query('teamId');
+  const teamId = user.role === 'TEAM' ? user.teamId : teamIdQuery;
   if (user.role === 'TEAM' && !teamId) return c.json([]);
-  const rows = teamId
-    ? await db`select * from coaches where deleted_at is null and team_id = ${teamId}`
-    : await db`select * from coaches where deleted_at is null`;
+  if (teamId) {
+    if (!(await assertTeamAccess(db, user, teamId))) {
+      return c.json({ message: 'Sem permissão para ver a comissão deste time.' }, 403);
+    }
+    const rows = await db`select * from coaches where deleted_at is null and team_id = ${teamId}`;
+    return c.json(rows.map((x) => ({ id: x.id, name: x.name, teamId: x.team_id })));
+  }
+  if (user.role === 'ADMIN') {
+    const rows = await db`select * from coaches where deleted_at is null`;
+    return c.json(rows.map((x) => ({ id: x.id, name: x.name, teamId: x.team_id })));
+  }
+  const rows = await db`
+    select c.* from coaches c
+    join teams t on t.id = c.team_id
+    join championships ch on ch.id = t.championship_id
+    where c.deleted_at is null and t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${user.userId}
+  `;
   return c.json(rows.map((x) => ({ id: x.id, name: x.name, teamId: x.team_id })));
 });
 
@@ -727,8 +836,77 @@ async function recalculateStandings(db: Sql, championshipId: string) {
 
 api.get('/matches', async (c) => {
   const db = c.get('sql');
+  const user = c.get('user');
   const championshipId = c.req.query('championshipId');
   const roundNumber = c.req.query('roundNumber');
+  if (!championshipId) {
+    if (user.role === 'TEAM' && user.teamId) {
+      const rows = await db`
+        select m.*, r.number as round_number, r.championship_id,
+          json_build_object('id', ht.id, 'name', ht.name, 'championshipId', ht.championship_id) as home_team,
+          json_build_object('id', at.id, 'name', at.name, 'championshipId', at.championship_id) as away_team
+        from matches m
+        join rounds r on r.id = m.round_id
+        join teams ht on ht.id = m.home_team_id
+        join teams at on at.id = m.away_team_id
+        join teams myt on myt.championship_id = r.championship_id
+        where m.deleted_at is null and myt.id = ${user.teamId}
+        order by m.scheduled_at asc
+      `;
+      return c.json(
+        rows.map((m) => ({
+          id: m.id,
+          homeTeamId: m.home_team_id,
+          awayTeamId: m.away_team_id,
+          homeScore: m.home_score,
+          awayScore: m.away_score,
+          status: m.status,
+          scheduledAt: m.scheduled_at,
+          roundId: m.round_id,
+          roundNumber: m.round_number,
+          championshipId: m.championship_id,
+          homeTeam: m.home_team,
+          awayTeam: m.away_team,
+          venue: m.venue,
+          referee: m.referee,
+        })),
+      );
+    }
+    if (user.role === 'ORGANIZER') {
+      const rows = await db`
+        select m.*, r.number as round_number, r.championship_id,
+          json_build_object('id', ht.id, 'name', ht.name, 'championshipId', ht.championship_id) as home_team,
+          json_build_object('id', at.id, 'name', at.name, 'championshipId', at.championship_id) as away_team
+        from matches m
+        join rounds r on r.id = m.round_id
+        join championships ch on ch.id = r.championship_id
+        join teams ht on ht.id = m.home_team_id
+        join teams at on at.id = m.away_team_id
+        where m.deleted_at is null and ch.owner_id = ${user.userId} and ch.deleted_at is null
+        order by m.scheduled_at asc
+      `;
+      return c.json(
+        rows.map((m) => ({
+          id: m.id,
+          homeTeamId: m.home_team_id,
+          awayTeamId: m.away_team_id,
+          homeScore: m.home_score,
+          awayScore: m.away_score,
+          status: m.status,
+          scheduledAt: m.scheduled_at,
+          roundId: m.round_id,
+          roundNumber: m.round_number,
+          championshipId: m.championship_id,
+          homeTeam: m.home_team,
+          awayTeam: m.away_team,
+          venue: m.venue,
+          referee: m.referee,
+        })),
+      );
+    }
+  } else if (user.role === 'ORGANIZER' && !(await championshipOwnedBy(db, user, championshipId))) {
+    return c.json({ message: 'Campeonato de outra organização.' }, 403);
+  }
   const rows = championshipId
     ? await db`
         select m.*, r.number as round_number, r.championship_id,
@@ -814,6 +992,18 @@ api.post('/matches', async (c) => {
     roundNumber?: number;
   }>();
   const db = c.get('sql');
+  const user = c.get('user');
+  const ownerErr = await assertChampionshipOwner(db, user, body.championshipId);
+  if (ownerErr) return c.json(ownerErr, 403);
+  const homeOk = await db`
+    select id from teams where id = ${body.homeTeamId} and championship_id = ${body.championshipId} and deleted_at is null limit 1
+  `;
+  const awayOk = await db`
+    select id from teams where id = ${body.awayTeamId} and championship_id = ${body.championshipId} and deleted_at is null limit 1
+  `;
+  if (!homeOk.length || !awayOk.length) {
+    return c.json({ message: 'Os times devem pertencer a este campeonato.' }, 400);
+  }
   const roundNumber = body.roundNumber ?? 1;
   let rounds = await db`
     select * from rounds where championship_id = ${body.championshipId} and number = ${roundNumber} and deleted_at is null limit 1
@@ -847,11 +1037,23 @@ api.patch('/matches/:id', async (c) => {
   if (denied) return denied;
   const body = await c.req.json<Record<string, unknown>>();
   const db = c.get('sql');
+  const user = c.get('user');
   const id = c.req.param('id');
   const existing = await db`
     select m.*, r.championship_id from matches m join rounds r on r.id = m.round_id where m.id = ${id} limit 1
   `;
   if (!existing.length) return c.json(null, 404);
+  const ownerErr = await assertChampionshipOwner(db, user, String(existing[0].championship_id));
+  if (ownerErr) return c.json(ownerErr, 403);
+  const champId = String(existing[0].championship_id);
+  if (body.homeTeamId) {
+    const ok = await db`select id from teams where id = ${body.homeTeamId as string} and championship_id = ${champId} and deleted_at is null limit 1`;
+    if (!ok.length) return c.json({ message: 'Mandante deve ser deste campeonato.' }, 400);
+  }
+  if (body.awayTeamId) {
+    const ok = await db`select id from teams where id = ${body.awayTeamId as string} and championship_id = ${champId} and deleted_at is null limit 1`;
+    if (!ok.length) return c.json({ message: 'Visitante deve ser deste campeonato.' }, 400);
+  }
   const nextStatus =
     (body.status as string) ||
     (body.homeScore != null && body.awayScore != null ? 'FINISHED' : null);
@@ -874,11 +1076,15 @@ api.delete('/matches/:id', async (c) => {
   const denied = requireOrg(c);
   if (denied) return denied;
   const db = c.get('sql');
+  const user = c.get('user');
   const existing = await db`
     select m.id, r.championship_id from matches m join rounds r on r.id = m.round_id where m.id = ${c.req.param('id')} limit 1
   `;
+  if (!existing.length) return c.json({ message: 'Partida não encontrada' }, 404);
+  const ownerErr = await assertChampionshipOwner(db, user, String(existing[0].championship_id));
+  if (ownerErr) return c.json(ownerErr, 403);
   await db`update matches set deleted_at = ${new Date().toISOString()} where id = ${c.req.param('id')}`;
-  if (existing.length) await recalculateStandings(db, String(existing[0].championship_id));
+  await recalculateStandings(db, String(existing[0].championship_id));
   return c.json({ message: 'Partida excluída' });
 });
 
@@ -949,7 +1155,11 @@ api.patch('/matches/:id/sheet', async (c) => {
 // ---- Standings / stats / rounds / reports ----
 api.get('/standings', async (c) => {
   const db = c.get('sql');
+  const user = c.get('user');
   const championshipId = c.req.query('championshipId');
+  if (championshipId && user.role === 'ORGANIZER' && !(await championshipOwnedBy(db, user, championshipId))) {
+    return c.json({ message: 'Campeonato de outra organização.' }, 403);
+  }
   const rows = championshipId
     ? await db`
         select s.*, t.name as team_name from standings s
@@ -957,12 +1167,28 @@ api.get('/standings', async (c) => {
         where s.deleted_at is null and s.championship_id = ${championshipId}
         order by s.points desc, s.goals_for desc
       `
-    : await db`
-        select s.*, t.name as team_name from standings s
-        join teams t on t.id = s.team_id
-        where s.deleted_at is null
-        order by s.points desc, s.goals_for desc
-      `;
+    : user.role === 'ORGANIZER'
+      ? await db`
+          select s.*, t.name as team_name from standings s
+          join teams t on t.id = s.team_id
+          join championships ch on ch.id = s.championship_id
+          where s.deleted_at is null and ch.owner_id = ${user.userId} and ch.deleted_at is null
+          order by s.points desc, s.goals_for desc
+        `
+      : user.role === 'TEAM' && user.teamId
+        ? await db`
+            select s.*, t.name as team_name from standings s
+            join teams t on t.id = s.team_id
+            join teams myt on myt.championship_id = s.championship_id
+            where s.deleted_at is null and myt.id = ${user.teamId}
+            order by s.points desc, s.goals_for desc
+          `
+        : await db`
+            select s.*, t.name as team_name from standings s
+            join teams t on t.id = s.team_id
+            where s.deleted_at is null
+            order by s.points desc, s.goals_for desc
+          `;
   return c.json(
     rows.map((s) => ({
       id: s.id,
@@ -982,6 +1208,47 @@ api.get('/standings', async (c) => {
 
 api.get('/statistics/dashboard', async (c) => {
   const db = c.get('sql');
+  const user = c.get('user');
+  if (user.role === 'ORGANIZER') {
+    const [championships] = await db`select count(*)::int as c from championships where deleted_at is null and owner_id = ${user.userId}`;
+    const [teams] = await db`
+      select count(*)::int as c from teams t
+      join championships ch on ch.id = t.championship_id
+      where t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${user.userId}
+    `;
+    const [matches] = await db`
+      select count(*)::int as c from matches m
+      join rounds r on r.id = m.round_id
+      join championships ch on ch.id = r.championship_id
+      where m.deleted_at is null and ch.owner_id = ${user.userId} and ch.deleted_at is null
+    `;
+    const [goals] = await db`
+      select coalesce(sum(s.goals_for),0)::int as c from standings s
+      join championships ch on ch.id = s.championship_id
+      where s.deleted_at is null and ch.owner_id = ${user.userId} and ch.deleted_at is null
+    `;
+    return c.json({ championships: championships.c, teams: teams.c, matches: matches.c, goals: goals.c });
+  }
+  if (user.role === 'TEAM' && user.teamId) {
+    const [championships] = await db`
+      select count(distinct ch.id)::int as c from championships ch
+      join teams t on t.championship_id = ch.id
+      where t.id = ${user.teamId} and t.deleted_at is null and ch.deleted_at is null
+    `;
+    const [teams] = await db`select 1::int as c`;
+    const [matches] = await db`
+      select count(*)::int as c from matches m
+      join rounds r on r.id = m.round_id
+      join teams t on t.championship_id = r.championship_id
+      where m.deleted_at is null and t.id = ${user.teamId}
+    `;
+    const [goals] = await db`
+      select count(*)::int as c from goals g
+      join players p on p.id = g.player_id
+      where g.deleted_at is null and p.team_id = ${user.teamId}
+    `;
+    return c.json({ championships: championships.c, teams: 1, matches: matches.c, goals: goals.c });
+  }
   const [championships] = await db`select count(*)::int as c from championships where deleted_at is null`;
   const [teams] = await db`select count(*)::int as c from teams where deleted_at is null`;
   const [matches] = await db`select count(*)::int as c from matches where deleted_at is null`;

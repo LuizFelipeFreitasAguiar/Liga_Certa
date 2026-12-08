@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppPageHeader } from '@/layouts/AppLayout';
 import {
@@ -17,8 +17,8 @@ import api from '@/api/client';
 import { getAuthToken } from '@/utils/auth';
 
 const schema = z.object({
-  name: z.string().min(2),
-  shortName: z.string().min(2).max(5),
+  name: z.string().min(2, 'Nome obrigatório'),
+  shortName: z.string().min(2, 'Sigla obrigatória').max(5),
   championshipId: z.string().uuid('Selecione um campeonato'),
 });
 
@@ -36,10 +36,18 @@ export default function CreateTeamPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const preselectedChampionship = searchParams.get('championshipId') || '';
+  const locked = Boolean(preselectedChampionship);
 
   const { data: championships } = useQuery({
     queryKey: ['championships'],
     queryFn: () => api.get('/championships').then((r) => r.data),
+    enabled: !locked,
+  });
+
+  const { data: championship } = useQuery({
+    queryKey: ['championship', preselectedChampionship],
+    queryFn: () => api.get(`/championships/${preselectedChampionship}`).then((r) => r.data),
+    enabled: locked,
   });
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
@@ -49,9 +57,14 @@ export default function CreateTeamPage() {
 
   const mutation = useMutation({
     mutationFn: (data: FormData) => api.post('/teams', { ...data, shieldUrl }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['teams'] });
-      navigate('/teams');
+    onSuccess: async (_res, vars) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['teams'] }),
+        queryClient.invalidateQueries({ queryKey: ['teams', vars.championshipId] }),
+        queryClient.invalidateQueries({ queryKey: ['championship', vars.championshipId] }),
+        queryClient.refetchQueries({ queryKey: ['teams', vars.championshipId] }),
+      ]);
+      navigate(`/championships/${vars.championshipId}`);
     },
   });
 
@@ -88,24 +101,41 @@ export default function CreateTeamPage() {
 
   return (
     <div>
-      <AppPageHeader title="Novo Time" description="Cadastre um novo time no campeonato." />
+      {locked && (
+        <Link to={`/championships/${preselectedChampionship}`} className="mb-4 inline-block font-display text-sm text-liga-blue hover:underline">
+          ← Voltar ao torneio {championship?.name || ''}
+        </Link>
+      )}
+      <AppPageHeader
+        title="Novo time"
+        description={locked ? `Incluir time em ${championship?.name || 'este campeonato'}.` : 'Cadastre um time em um campeonato da sua organização.'}
+      />
       {uploadError && <FigmaErrorBanner message={uploadError} />}
       <FigmaPanel className="max-w-2xl">
         <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-6">
           <FigmaFormField label="Nome do time" error={errors.name?.message}>
-            <FigmaInput placeholder="Nome completo do time" {...register('name')} />
+            <FigmaInput placeholder="Ex.: Águias FC" {...register('name')} />
           </FigmaFormField>
           <FigmaFormField label="Sigla" error={errors.shortName?.message}>
-            <FigmaInput placeholder="ABC" maxLength={5} {...register('shortName')} />
+            <FigmaInput placeholder="AGU" maxLength={5} {...register('shortName')} />
           </FigmaFormField>
-          <FigmaFormField label="Campeonato" error={errors.championshipId?.message}>
-            <FigmaSelect {...register('championshipId')}>
-              <option value="">Selecione o campeonato...</option>
-              {championships?.map((c: { id: string; name: string }) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </FigmaSelect>
-          </FigmaFormField>
+          {locked ? (
+            <>
+              <input type="hidden" {...register('championshipId')} />
+              <FigmaFormField label="Campeonato">
+                <FigmaInput value={championship?.name || '…'} disabled readOnly />
+              </FigmaFormField>
+            </>
+          ) : (
+            <FigmaFormField label="Campeonato" error={errors.championshipId?.message}>
+              <FigmaSelect {...register('championshipId')}>
+                <option value="">Selecione o campeonato...</option>
+                {championships?.map((c: { id: string; name: string }) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </FigmaSelect>
+            </FigmaFormField>
+          )}
           <FigmaFormField label="Escudo (logo)">
             <input
               type="file"
@@ -117,11 +147,16 @@ export default function CreateTeamPage() {
             {preview && (
               <div className="mt-4 flex items-center gap-4">
                 <img src={preview} alt="Prévia do escudo" className="h-20 w-20 rounded-full object-cover ring-2 ring-white/20" />
-                {shieldUrl && <p className="font-display text-xs text-white/50 truncate">{shieldUrl}</p>}
               </div>
             )}
           </FigmaFormField>
-          <FigmaFormActions onCancel={() => navigate(-1)} submitLabel="Salvar time" loading={mutation.isPending || uploading} />
+          <FigmaFormActions
+            onCancel={() =>
+              navigate(locked ? `/championships/${preselectedChampionship}` : '/championships')
+            }
+            submitLabel="Salvar time"
+            loading={mutation.isPending || uploading}
+          />
         </form>
       </FigmaPanel>
     </div>

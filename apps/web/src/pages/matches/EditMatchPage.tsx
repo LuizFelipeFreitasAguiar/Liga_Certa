@@ -43,9 +43,18 @@ export default function EditMatchPage() {
     enabled: !!id,
   });
 
+  const { register, handleSubmit, reset, control, setValue, formState: { errors } } = useForm<FormData>({
+    resolver: zodResolver(schema),
+  });
+
+  const championshipId = useWatch({ control, name: 'championshipId' });
+
   const { data: teams } = useQuery({
-    queryKey: ['teams'],
-    queryFn: () => api.get<Team[]>('/teams').then((r) => r.data),
+    queryKey: ['teams', championshipId || 'all'],
+    queryFn: () =>
+      api
+        .get<Team[]>('/teams', championshipId ? { params: { championshipId } } : undefined)
+        .then((r) => r.data),
   });
 
   const { data: championships } = useQuery({
@@ -53,12 +62,7 @@ export default function EditMatchPage() {
     queryFn: () => api.get('/championships').then((r) => r.data),
   });
 
-  const { register, handleSubmit, reset, control, setValue, formState: { errors } } = useForm<FormData>({
-    resolver: zodResolver(schema),
-  });
-
-  const championshipId = useWatch({ control, name: 'championshipId' });
-  const filteredTeams = (teams ?? []).filter((t) => !championshipId || t.championshipId === championshipId);
+  const filteredTeams = teams ?? [];
 
   useEffect(() => {
     if (data) {
@@ -87,10 +91,15 @@ export default function EditMatchPage() {
         ...form,
         scheduledAt: new Date(form.scheduledAt).toISOString(),
       }),
-    onSuccess: (_res, vars) => {
-      queryClient.invalidateQueries({ queryKey: ['matches'] });
-      queryClient.invalidateQueries({ queryKey: ['standings'] });
+    onSuccess: async (_res, vars) => {
       const champId = backChampionshipId || vars.championshipId;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['matches'] }),
+        queryClient.invalidateQueries({ queryKey: ['standings'] }),
+        queryClient.invalidateQueries({ queryKey: ['match', id] }),
+        champId ? queryClient.refetchQueries({ queryKey: ['matches', champId] }) : Promise.resolve(),
+        champId ? queryClient.refetchQueries({ queryKey: ['standings', champId] }) : Promise.resolve(),
+      ]);
       navigate(champId ? `/championships/${champId}/partidas` : '/championships');
     },
   });

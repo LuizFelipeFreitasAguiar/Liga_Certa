@@ -4,7 +4,6 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AppPageHeader } from '@/layouts/AppLayout';
 import {
   FigmaPanel,
   FigmaFormField,
@@ -16,19 +15,21 @@ import {
 import api from '@/api/client';
 import type { Championship, Team } from '@/types';
 
-const schema = z.object({
-  championshipId: z.string().uuid('Torneio obrigatório'),
-  homeTeamId: z.string().uuid('Selecione o time mandante'),
-  awayTeamId: z.string().uuid('Selecione o time visitante'),
-  scheduledAt: z.string().min(1, 'Informe data e hora'),
-  roundNumber: z.coerce.number().int().min(1).optional(),
-  homeScore: z.coerce.number().int().min(0).optional(),
-  awayScore: z.coerce.number().int().min(0).optional(),
-  status: z.enum(['SCHEDULED', 'LIVE', 'FINISHED', 'CANCELLED']),
-}).refine((d) => d.homeTeamId !== d.awayTeamId, {
-  message: 'Mandante e visitante devem ser times diferentes',
-  path: ['awayTeamId'],
-});
+const schema = z
+  .object({
+    championshipId: z.string().uuid('Torneio obrigatório'),
+    homeTeamId: z.string().uuid('Selecione o time mandante'),
+    awayTeamId: z.string().uuid('Selecione o time visitante'),
+    scheduledAt: z.string().min(1, 'Informe data e hora'),
+    roundNumber: z.coerce.number().int().min(1).optional(),
+    homeScore: z.coerce.number().int().min(0).optional(),
+    awayScore: z.coerce.number().int().min(0).optional(),
+    status: z.enum(['SCHEDULED', 'LIVE', 'FINISHED', 'CANCELLED']),
+  })
+  .refine((d) => d.homeTeamId !== d.awayTeamId, {
+    message: 'Mandante e visitante devem ser times diferentes',
+    path: ['awayTeamId'],
+  });
 
 type FormData = z.infer<typeof schema>;
 
@@ -51,7 +52,7 @@ export default function CreateMatchPage() {
     enabled: !!championshipId,
   });
 
-  const { register, handleSubmit, setValue, formState: { errors } } = useForm<FormData>({
+  const { register, handleSubmit, setValue, watch, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: {
       status: 'SCHEDULED',
@@ -59,6 +60,9 @@ export default function CreateMatchPage() {
       championshipId: championshipId || undefined,
     },
   });
+
+  const homeTeamId = watch('homeTeamId');
+  const awayTeamId = watch('awayTeamId');
 
   useEffect(() => {
     if (championshipId) setValue('championshipId', championshipId);
@@ -71,9 +75,13 @@ export default function CreateMatchPage() {
         scheduledAt: new Date(data.scheduledAt).toISOString(),
         roundNumber: data.roundNumber ?? 1,
       }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['matches'] });
-      queryClient.invalidateQueries({ queryKey: ['standings'] });
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['matches', championshipId] }),
+        queryClient.invalidateQueries({ queryKey: ['standings', championshipId] }),
+        queryClient.invalidateQueries({ queryKey: ['rounds', championshipId] }),
+        queryClient.refetchQueries({ queryKey: ['matches', championshipId] }),
+      ]);
       navigate(`/championships/${championshipId}/partidas`);
     },
   });
@@ -81,7 +89,6 @@ export default function CreateMatchPage() {
   if (!championshipId) {
     return (
       <div>
-        <AppPageHeader title="Nova partida" description="Escolha um torneio primeiro." />
         <FigmaErrorBanner message="Abra um torneio e use Partidas → Criar partida." />
         <Link to="/championships" className="liga-btn-primary mt-4 inline-flex text-sm">
           Ir para torneios
@@ -90,66 +97,81 @@ export default function CreateMatchPage() {
     );
   }
 
-  if (champError) {
-    return <FigmaErrorBanner message="Torneio não encontrado." />;
-  }
+  if (champError) return <FigmaErrorBanner message="Torneio não encontrado." />;
+
+  const homeName = teams?.find((t) => t.id === homeTeamId)?.name;
+  const awayName = teams?.find((t) => t.id === awayTeamId)?.name;
 
   return (
-    <div>
-      <div className="mb-4">
-        <Link to={`/championships/${championshipId}/partidas`} className="font-display text-sm text-liga-blue hover:underline">
-          ← Partidas de {championship?.name || 'torneio'}
-        </Link>
-      </div>
-      <AppPageHeader
-        title="Nova partida"
-        description={championship ? `Torneio: ${championship.name}` : 'Cadastre um confronto deste campeonato.'}
-      />
-      <FigmaPanel className="max-w-2xl">
-        <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-6">
-          <input type="hidden" {...register('championshipId')} />
-          <FigmaFormField label="Torneio">
-            <FigmaInput value={championship?.name || '…'} disabled readOnly />
-          </FigmaFormField>
-          <FigmaFormField label="Rodada" error={errors.roundNumber?.message}>
-            <FigmaInput type="number" min={1} inputMode="numeric" {...register('roundNumber')} />
-          </FigmaFormField>
-          <FigmaFormField label="Time mandante" error={errors.homeTeamId?.message}>
-            <FigmaSelect {...register('homeTeamId')}>
-              <option value="">Selecione...</option>
-              {(teams ?? []).map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </FigmaSelect>
-          </FigmaFormField>
-          <FigmaFormField label="Time visitante" error={errors.awayTeamId?.message}>
-            <FigmaSelect {...register('awayTeamId')}>
-              <option value="">Selecione...</option>
-              {(teams ?? []).map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </FigmaSelect>
-          </FigmaFormField>
-          {!(teams?.length) && (
-            <p className="font-display text-sm text-amber-300">
-              Cadastre times neste torneio antes de criar partidas.
-            </p>
-          )}
-          <FigmaFormField label="Data e hora" error={errors.scheduledAt?.message}>
-            <FigmaInput type="datetime-local" {...register('scheduledAt')} />
-          </FigmaFormField>
-          <div className="rounded-xl border border-white/10 bg-white/5 p-4">
-            <p className="mb-3 font-display text-sm font-semibold uppercase tracking-wide text-white/60">
-              Placar rápido (opcional)
-            </p>
-            <div className="grid grid-cols-2 gap-4">
-              <FigmaFormField label="Gols mandante">
-                <FigmaInput type="number" min={0} inputMode="numeric" className="liga-input-dark text-center text-2xl font-bold" {...register('homeScore')} />
-              </FigmaFormField>
-              <FigmaFormField label="Gols visitante">
-                <FigmaInput type="number" min={0} inputMode="numeric" className="liga-input-dark text-center text-2xl font-bold" {...register('awayScore')} />
+    <div className="mx-auto max-w-3xl">
+      <Link to={`/championships/${championshipId}/partidas`} className="font-display text-sm text-liga-blue hover:underline">
+        ← Partidas de {championship?.name || 'torneio'}
+      </Link>
+      <h1 className="mt-3 font-display text-3xl font-semibold text-white">Nova partida</h1>
+      <p className="mt-1 font-display text-white/60">Só times deste campeonato. Placares atualizam a tabela na hora.</p>
+
+      <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="mt-8 space-y-6">
+        <input type="hidden" {...register('championshipId')} />
+
+        <FigmaPanel className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <FigmaFormField label="Rodada" error={errors.roundNumber?.message}>
+              <FigmaInput type="number" min={1} inputMode="numeric" {...register('roundNumber')} />
+            </FigmaFormField>
+            <div className="sm:col-span-2">
+              <FigmaFormField label="Data e hora" error={errors.scheduledAt?.message}>
+                <FigmaInput type="datetime-local" {...register('scheduledAt')} />
               </FigmaFormField>
             </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-[1fr_auto_1fr] sm:items-end">
+            <FigmaFormField label="Mandante" error={errors.homeTeamId?.message}>
+              <FigmaSelect {...register('homeTeamId')}>
+                <option value="">Selecione...</option>
+                {(teams ?? []).map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </FigmaSelect>
+            </FigmaFormField>
+            <p className="hidden pb-3 text-center font-display text-2xl font-bold text-white/40 sm:block">×</p>
+            <FigmaFormField label="Visitante" error={errors.awayTeamId?.message}>
+              <FigmaSelect {...register('awayTeamId')}>
+                <option value="">Selecione...</option>
+                {(teams ?? []).map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </FigmaSelect>
+            </FigmaFormField>
+          </div>
+
+          {(homeName || awayName) && (
+            <p className="rounded-xl bg-liga-blue/10 px-4 py-3 text-center font-display text-lg text-white">
+              {homeName || '—'} <span className="text-white/40">×</span> {awayName || '—'}
+            </p>
+          )}
+
+          {!(teams?.length) && (
+            <p className="font-display text-sm text-amber-300">
+              Cadastre times neste torneio antes de criar partidas.{' '}
+              <Link to={`/teams/new?championshipId=${championshipId}`} className="underline">
+                Incluir time
+              </Link>
+            </p>
+          )}
+        </FigmaPanel>
+
+        <FigmaPanel className="space-y-4">
+          <p className="font-display text-sm font-semibold uppercase tracking-wide text-white/60">
+            Placar (opcional)
+          </p>
+          <div className="grid grid-cols-2 gap-4">
+            <FigmaFormField label="Gols mandante">
+              <FigmaInput type="number" min={0} inputMode="numeric" className="liga-input-dark text-center text-3xl font-bold" {...register('homeScore')} />
+            </FigmaFormField>
+            <FigmaFormField label="Gols visitante">
+              <FigmaInput type="number" min={0} inputMode="numeric" className="liga-input-dark text-center text-3xl font-bold" {...register('awayScore')} />
+            </FigmaFormField>
           </div>
           <FigmaFormField label="Status">
             <FigmaSelect {...register('status')}>
@@ -159,13 +181,14 @@ export default function CreateMatchPage() {
               <option value="CANCELLED">Cancelada</option>
             </FigmaSelect>
           </FigmaFormField>
-          <FigmaFormActions
-            onCancel={() => navigate(`/championships/${championshipId}/partidas`)}
-            submitLabel="Cadastrar partida"
-            loading={mutation.isPending}
-          />
-        </form>
-      </FigmaPanel>
+        </FigmaPanel>
+
+        <FigmaFormActions
+          onCancel={() => navigate(`/championships/${championshipId}/partidas`)}
+          submitLabel="Salvar partida"
+          loading={mutation.isPending}
+        />
+      </form>
     </div>
   );
 }

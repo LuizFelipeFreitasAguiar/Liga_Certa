@@ -42,13 +42,16 @@ export default function JoinChampionshipPage() {
         teamName: data.teamName || undefined,
         shortName: data.shortName || undefined,
       }),
-    onSuccess: (res) => {
+    onSuccess: async (res) => {
       const next = res.data;
       if (user && next?.teamId) {
         setAuthUser({ ...user, teamId: next.teamId });
       }
-      queryClient.invalidateQueries();
-      navigate(next?.teamId ? `/teams/${next.teamId}` : '/dashboard');
+      await Promise.all([
+        queryClient.invalidateQueries(),
+        queryClient.refetchQueries({ queryKey: ['championships'] }),
+      ]);
+      navigate(next?.championshipId ? `/championships/${next.championshipId}` : '/dashboard');
     },
     onError: (err: { response?: { data?: { message?: string } } }) => {
       setErrorMsg(err.response?.data?.message || 'Não foi possível entrar no torneio.');

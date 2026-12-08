@@ -37,6 +37,7 @@ const MatchSheetPage = lazy(() => import('@/pages/matches/MatchSheetPage'));
 const EditStandingPage = lazy(() => import('@/pages/standings/EditStandingPage'));
 const EditGoalPage = lazy(() => import('@/pages/standings/EditGoalPage'));
 const PublicPage = lazy(() => import('@/pages/public/PublicPage'));
+const TutorialPage = lazy(() => import('@/pages/TutorialPage'));
 
 export const router = createBrowserRouter([
   { path: '/', element: <HomePage /> },
@@ -53,6 +54,7 @@ export const router = createBrowserRouter([
     ),
     children: [
       { path: '/dashboard', element: <DashboardPage /> },
+      { path: '/tutorial', element: <TutorialPage /> },
       { path: '/championships', element: <ChampionshipsPage /> },
       {
         path: '/championships/new',
@@ -139,10 +141,24 @@ export const router = createBrowserRouter([
       { path: '/meu-time', element: <TeamRedirect /> },
       { path: '/teams/:id/edit', element: <EditTeamPage /> },
       { path: '/teams/:id', element: <TeamManagementPage /> },
-      { path: '/players', element: <PlayersPage /> },
+      {
+        path: '/players',
+        element: (
+          <RoleRoute allow={['TEAM', 'ADMIN']}>
+            <PlayersPage />
+          </RoleRoute>
+        ),
+      },
       { path: '/players/new', element: <CreatePlayerPage /> },
       { path: '/players/:id/edit', element: <EditPlayerPage /> },
-      { path: '/coaches', element: <CoachesPage /> },
+      {
+        path: '/coaches',
+        element: (
+          <RoleRoute allow={['TEAM', 'ADMIN']}>
+            <CoachesPage />
+          </RoleRoute>
+        ),
+      },
       { path: '/coaches/new', element: <CreateCoachPage /> },
       { path: '/coaches/:id/edit', element: <EditCoachPage /> },
       // Atalhos antigos → fluxo por torneio
