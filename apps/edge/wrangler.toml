@@ -1,0 +1,27 @@
+name = "liga-certa"
+main = "src/index.ts"
+compatibility_date = "2026-12-08"
+compatibility_flags = ["nodejs_compat"]
+
+# SPA + API same Worker (assets after build of apps/web)
+[assets]
+directory = "../web/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = true
+
+[[r2_buckets]]
+binding = "LOGOS"
+bucket_name = "liga-certa-logos"
+
+[vars]
+PUBLIC_BASE_URL = "https://pub-e3b287d630ed4ff89e26a007f47741e1.r2.dev"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+
+[observability.traces]
+enabled = true

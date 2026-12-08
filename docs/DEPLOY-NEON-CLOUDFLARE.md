@@ -1,15 +1,25 @@
 # Deploy — Neon + Cloudflare
 
+## No ar (produção)
+
+| Serviço | URL |
+|---------|-----|
+| **Site** | https://liga-certa.pages.dev |
+| **API** | https://liga-certa.luiz-felipe-aguiar.workers.dev/api |
+| **Upload logos** | https://liga-certa.luiz-felipe-aguiar.workers.dev/api/upload |
+| **Media worker** | https://liga-certa-media.luiz-felipe-aguiar.workers.dev |
+
+Contas demo: `admin@ligacerta.app` / `org@ligacerta.app` / `time@ligacerta.app` — senha `admin123`
+
 ## Visão geral
 
 | Camada | Serviço |
 |--------|---------|
 | Banco | **Neon** (PostgreSQL) |
 | Logos dos times | **Cloudflare R2** (`liga-certa-logos`) |
-| Upload de imagens | **Cloudflare Worker** (`apps/media-worker`) |
-| Frontend | **Cloudflare Pages** (`apps/web`) |
-| API NestJS | Host Node (Railway/Fly/VPS) apontando para Neon |
-
+| API + upload | **Cloudflare Worker** `liga-certa` (`apps/edge`) |
+| Frontend | **Cloudflare Pages** `liga-certa` (`apps/web`) |
+| API NestJS local | `apps/api` (dev) |
 Domínio público dos logos (já habilitado):
 
 `https://pub-e3b287d630ed4ff89e26a007f47741e1.r2.dev`
