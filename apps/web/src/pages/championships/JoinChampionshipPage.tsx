@@ -11,7 +11,9 @@ import {
   FigmaInput,
   FigmaFormActions,
   FigmaErrorBanner,
+  FigmaSuccessBanner,
 } from '@/components/layout/FigmaAppUI';
+import { getApiErrorMessage } from '@/utils/apiError';
 import api from '@/api/client';
 import { getAuthUser, setAuthUser } from '@/utils/auth';
 
@@ -29,6 +31,7 @@ export default function JoinChampionshipPage() {
   const user = getAuthUser();
   const needsTeamData = !user?.teamId;
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   const { register, handleSubmit, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -43,6 +46,8 @@ export default function JoinChampionshipPage() {
         shortName: data.shortName || undefined,
       }),
     onSuccess: async (res) => {
+      setErrorMsg('');
+      setSuccessMsg('Entrada confirmada! Abrindo o torneio…');
       const next = res.data;
       if (user && next?.teamId) {
         setAuthUser({ ...user, teamId: next.teamId });
@@ -51,10 +56,14 @@ export default function JoinChampionshipPage() {
         queryClient.invalidateQueries(),
         queryClient.refetchQueries({ queryKey: ['championships'] }),
       ]);
-      navigate(next?.championshipId ? `/championships/${next.championshipId}` : '/dashboard');
+      setTimeout(
+        () => navigate(next?.championshipId ? `/championships/${next.championshipId}` : '/dashboard'),
+        500,
+      );
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      setErrorMsg(err.response?.data?.message || 'Não foi possível entrar no torneio.');
+    onError: (err) => {
+      setSuccessMsg('');
+      setErrorMsg(getApiErrorMessage(err, 'Não foi possível entrar no torneio. Verifique o código.'));
     },
   });
 
@@ -64,6 +73,11 @@ export default function JoinChampionshipPage() {
         title="Entrar no torneio"
         description="Use o código que a organização enviou. Seu e-mail cuida só do seu time."
       />
+      {successMsg && (
+        <div className="mb-4">
+          <FigmaSuccessBanner message={successMsg} />
+        </div>
+      )}
       {errorMsg && (
         <div className="mb-4">
           <FigmaErrorBanner message={errorMsg} />

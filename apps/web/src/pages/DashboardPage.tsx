@@ -1,9 +1,10 @@
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Trophy, Users, Calendar, TrendingUp, ArrowRight, KeyRound, Shield, MessageCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { AppPageHeader } from '@/layouts/AppLayout';
-import { FigmaPanel, FigmaErrorBanner } from '@/components/layout/FigmaAppUI';
+import { FigmaPanel, FigmaErrorBanner, FigmaSuccessBanner } from '@/components/layout/FigmaAppUI';
 import { Skeleton } from '@/design-system/components';
 import { getAuthRole, getAuthUser } from '@/utils/auth';
 import { ROLE_LABELS, isOrgRole } from '@/utils/labels';
@@ -21,6 +22,18 @@ export default function DashboardPage() {
   const role = getAuthRole();
   const user = getAuthUser();
   const org = isOrgRole(role);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const flash = (location.state as { success?: string } | null)?.success;
+  const [successMsg, setSuccessMsg] = useState(flash || '');
+
+  useEffect(() => {
+    if (!flash) return;
+    setSuccessMsg(flash);
+    navigate(location.pathname, { replace: true, state: {} });
+    const t = setTimeout(() => setSuccessMsg(''), 4000);
+    return () => clearTimeout(t);
+  }, [flash, location.pathname, navigate]);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ['dashboard'],
@@ -58,6 +71,12 @@ export default function DashboardPage() {
         title={`Olá, ${user?.name?.split(' ')[0] || 'bem-vindo'}!`}
         description={`${role ? ROLE_LABELS[role] : ''} — painel rápido e direto.`}
       />
+
+      {successMsg && (
+        <div className="mb-4">
+          <FigmaSuccessBanner message={successMsg} />
+        </div>
+      )}
 
       {isError && (
         <FigmaErrorBanner message="Erro ao carregar o painel. Tente novamente em instantes." />

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -11,7 +11,9 @@ import {
   FigmaSelect,
   FigmaFormActions,
   FigmaErrorBanner,
+  FigmaSuccessBanner,
 } from '@/components/layout/FigmaAppUI';
+import { getApiErrorMessage } from '@/utils/apiError';
 import api from '@/api/client';
 import type { Championship, Team } from '@/types';
 
@@ -68,6 +70,9 @@ export default function CreateMatchPage() {
     if (championshipId) setValue('championshipId', championshipId);
   }, [championshipId, setValue]);
 
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
   const mutation = useMutation({
     mutationFn: (data: FormData) =>
       api.post('/matches', {
@@ -76,13 +81,19 @@ export default function CreateMatchPage() {
         roundNumber: data.roundNumber ?? 1,
       }),
     onSuccess: async () => {
+      setErrorMsg('');
+      setSuccessMsg('Partida salva com sucesso!');
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['matches', championshipId] }),
         queryClient.invalidateQueries({ queryKey: ['standings', championshipId] }),
         queryClient.invalidateQueries({ queryKey: ['rounds', championshipId] }),
         queryClient.refetchQueries({ queryKey: ['matches', championshipId] }),
       ]);
-      navigate(`/championships/${championshipId}/partidas`);
+      setTimeout(() => navigate(`/championships/${championshipId}/partidas`), 500);
+    },
+    onError: (err) => {
+      setSuccessMsg('');
+      setErrorMsg(getApiErrorMessage(err, 'Falha ao salvar a partida.'));
     },
   });
 
@@ -109,8 +120,16 @@ export default function CreateMatchPage() {
       </Link>
       <h1 className="mt-3 font-display text-3xl font-semibold text-white">Nova partida</h1>
       <p className="mt-1 font-display text-white/60">Só times deste campeonato. Placares atualizam a tabela na hora.</p>
+      {successMsg && <div className="mt-4"><FigmaSuccessBanner message={successMsg} /></div>}
+      {errorMsg && <div className="mt-4"><FigmaErrorBanner message={errorMsg} /></div>}
 
-      <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="mt-8 space-y-6">
+      <form
+        onSubmit={handleSubmit((d) => {
+          setErrorMsg('');
+          mutation.mutate(d);
+        })}
+        className="mt-8 space-y-6"
+      >
         <input type="hidden" {...register('championshipId')} />
 
         <FigmaPanel className="space-y-5">

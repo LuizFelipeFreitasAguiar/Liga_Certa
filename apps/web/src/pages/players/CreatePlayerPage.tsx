@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -10,7 +11,9 @@ import {
   FigmaInput,
   FigmaFormActions,
   FigmaErrorBanner,
+  FigmaSuccessBanner,
 } from '@/components/layout/FigmaAppUI';
+import { getApiErrorMessage } from '@/utils/apiError';
 import api from '@/api/client';
 import { getAuthUser } from '@/utils/auth';
 
@@ -41,15 +44,24 @@ export default function CreatePlayerPage() {
     defaultValues: { teamId },
   });
 
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
   const mutation = useMutation({
     mutationFn: (data: FormData) => api.post('/players', data),
     onSuccess: async (_res, vars) => {
+      setErrorMsg('');
+      setSuccessMsg('Atleta cadastrado com sucesso!');
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['players'] }),
         queryClient.invalidateQueries({ queryKey: ['team', vars.teamId] }),
         queryClient.refetchQueries({ queryKey: ['team', vars.teamId] }),
       ]);
-      navigate(`/teams/${vars.teamId}`);
+      setTimeout(() => navigate(`/teams/${vars.teamId}`), 500);
+    },
+    onError: (err) => {
+      setSuccessMsg('');
+      setErrorMsg(getApiErrorMessage(err, 'Falha ao cadastrar atleta.'));
     },
   });
 
@@ -74,8 +86,16 @@ export default function CreatePlayerPage() {
         title="Novo atleta"
         description={`Cadastro vinculado ao time ${team?.name || ''}.`}
       />
+      {successMsg && <FigmaSuccessBanner message={successMsg} />}
+      {errorMsg && <FigmaErrorBanner message={errorMsg} />}
       <FigmaPanel className="max-w-2xl">
-        <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-6">
+        <form
+          onSubmit={handleSubmit((d) => {
+            setErrorMsg('');
+            mutation.mutate(d);
+          })}
+          className="space-y-6"
+        >
           <input type="hidden" {...register('teamId')} />
           <FigmaFormField label="Time">
             <FigmaInput value={team?.name || '…'} disabled readOnly />

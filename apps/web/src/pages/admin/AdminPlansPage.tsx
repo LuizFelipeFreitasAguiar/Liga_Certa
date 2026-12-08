@@ -15,6 +15,7 @@ import {
 } from '@/components/layout/FigmaAppUI';
 import { LoadingState } from '@/design-system/components';
 import { FREE_TEAM_QUOTA, PLAN_OPTIONS } from '@/utils/contact';
+import { getApiErrorMessage } from '@/utils/apiError';
 import api from '@/api/client';
 
 const PAID_PRESETS = PLAN_OPTIONS.filter((p) => !p.free).map((p) => ({
@@ -90,10 +91,10 @@ export default function AdminPlansPage() {
         queryClient.refetchQueries({ queryKey: ['admin-organizations'] }),
       ]);
     },
-    onError: (e: { response?: { data?: { message?: string } } }) => {
+    onError: (e) => {
       setMsg('');
       setTempPassword(null);
-      setErr(e.response?.data?.message || 'Falha ao liberar plano.');
+      setErr(getApiErrorMessage(e, 'Falha ao liberar plano.'));
     },
   });
 
@@ -102,7 +103,7 @@ export default function AdminPlansPage() {
       api.post('/admin/users/reset-password', payload),
     onSuccess: async (res) => {
       setErr('');
-      setMsg(res.data?.message || 'Senha resetada.');
+      setMsg(res.data?.message || 'Senha resetada com sucesso.');
       setResettingId(null);
       if (res.data?.temporaryPassword) {
         setTempPassword({
@@ -114,10 +115,10 @@ export default function AdminPlansPage() {
       setResetEmail('');
       await queryClient.invalidateQueries({ queryKey: ['admin-users'] });
     },
-    onError: (e: { response?: { data?: { message?: string } } }) => {
+    onError: (e) => {
       setResettingId(null);
       setMsg('');
-      setErr(e.response?.data?.message || 'Falha ao resetar senha.');
+      setErr(getApiErrorMessage(e, 'Falha ao resetar senha.'));
     },
   });
 

@@ -132,10 +132,10 @@ app.post('/api/auth/login', async (c) => {
     select id, name, email, password_hash, role, team_id, max_teams, plan_expires_at, must_change_password
     from users where email = ${body.email} and deleted_at is null limit 1
   `;
-  if (!rows.length) return c.json({ message: 'Credenciais inválidas' }, 401);
+  if (!rows.length) return c.json({ message: 'E-mail ou senha incorretos.' }, 401);
   const user = rows[0] as Record<string, unknown>;
   const ok = await verifyPassword(body.password, String(user.password_hash));
-  if (!ok) return c.json({ message: 'Credenciais inválidas' }, 401);
+  if (!ok) return c.json({ message: 'E-mail ou senha incorretos.' }, 401);
   const authUser: AuthUser = {
     userId: String(user.id),
     email: String(user.email),

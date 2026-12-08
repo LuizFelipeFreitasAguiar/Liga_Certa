@@ -12,7 +12,9 @@ import {
   FigmaSelect,
   FigmaFormActions,
   FigmaErrorBanner,
+  FigmaSuccessBanner,
 } from '@/components/layout/FigmaAppUI';
+import { getApiErrorMessage } from '@/utils/apiError';
 import api from '@/api/client';
 import { getAuthToken } from '@/utils/auth';
 
@@ -56,11 +58,13 @@ export default function CreateTeamPage() {
   });
 
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState('');
 
   const mutation = useMutation({
     mutationFn: (data: FormData) => api.post('/teams', { ...data, shieldUrl }),
     onSuccess: async (_res, vars) => {
       setSaveError(null);
+      setSuccessMsg('Time cadastrado com sucesso!');
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['teams'] }),
         queryClient.invalidateQueries({ queryKey: ['teams', vars.championshipId] }),
@@ -68,10 +72,11 @@ export default function CreateTeamPage() {
         queryClient.invalidateQueries({ queryKey: ['me-plan'] }),
         queryClient.refetchQueries({ queryKey: ['teams', vars.championshipId] }),
       ]);
-      navigate(`/championships/${vars.championshipId}`);
+      setTimeout(() => navigate(`/championships/${vars.championshipId}`), 500);
     },
-    onError: (err: { response?: { data?: { message?: string } } }) => {
-      setSaveError(err.response?.data?.message || 'Não foi possível salvar o time.');
+    onError: (err) => {
+      setSuccessMsg('');
+      setSaveError(getApiErrorMessage(err, 'Não foi possível salvar o time.'));
     },
   });
 
@@ -117,10 +122,17 @@ export default function CreateTeamPage() {
         title="Novo time"
         description={locked ? `Incluir time em ${championship?.name || 'este campeonato'}.` : 'Cadastre um time em um campeonato da sua organização.'}
       />
+      {successMsg && <div className="mb-4"><FigmaSuccessBanner message={successMsg} /></div>}
       {uploadError && <FigmaErrorBanner message={uploadError} />}
       {saveError && <div className="mb-4"><FigmaErrorBanner message={saveError} /></div>}
       <FigmaPanel className="max-w-2xl">
-        <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-6">
+        <form
+          onSubmit={handleSubmit((d) => {
+            setSaveError(null);
+            mutation.mutate(d);
+          })}
+          className="space-y-6"
+        >
           <FigmaFormField label="Nome do time" error={errors.name?.message}>
             <FigmaInput placeholder="Ex.: Águias FC" {...register('name')} />
           </FigmaFormField>

@@ -11,9 +11,29 @@ export function FigmaPanel({ children, className }: { children: React.ReactNode;
   );
 }
 
-export function FigmaErrorBanner({ message }: { message: string }) {
+export function FigmaErrorBanner({ message, className }: { message: string; className?: string }) {
   return (
-    <div className="mb-6 rounded-2xl border border-red-500/30 bg-red-500/10 p-4 font-display text-sm text-red-200">
+    <div
+      role="alert"
+      className={cn(
+        'mb-6 rounded-2xl border border-red-500/30 bg-red-500/10 p-4 font-display text-sm text-red-200',
+        className,
+      )}
+    >
+      {message}
+    </div>
+  );
+}
+
+export function FigmaSuccessBanner({ message, className }: { message: string; className?: string }) {
+  return (
+    <div
+      role="status"
+      className={cn(
+        'mb-6 rounded-2xl border border-emerald-400/30 bg-emerald-500/10 p-4 font-display text-sm text-emerald-200',
+        className,
+      )}
+    >
       {message}
     </div>
   );

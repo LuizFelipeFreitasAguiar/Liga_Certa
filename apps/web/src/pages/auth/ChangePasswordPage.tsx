@@ -5,13 +5,15 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { FigmaAuthShell } from '@/components/layout/FigmaAuthShell';
+import { FigmaErrorBanner, FigmaSuccessBanner } from '@/components/layout/FigmaAppUI';
 import { getAuthUser, setAuthUser, isAuthenticated } from '@/utils/auth';
-import { useEffect } from 'react';
+import { getApiErrorMessage } from '@/utils/apiError';
+import { useEffect, useState } from 'react';
 import api from '@/api/client';
 
 const schema = z
   .object({
-    currentPassword: z.string().optional(),
+    currentPassword: z.string().min(1, 'Informe a senha atual ou temporária'),
     newPassword: z.string().min(6, 'Mínimo 6 caracteres'),
     confirmPassword: z.string().min(6, 'Confirme a senha'),
   })
@@ -26,6 +28,8 @@ export default function ChangePasswordPage() {
   const navigate = useNavigate();
   const user = getAuthUser();
   const mustChange = Boolean(user?.mustChangePassword);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
     if (!isAuthenticated()) navigate('/login', { replace: true });
@@ -38,12 +42,18 @@ export default function ChangePasswordPage() {
   const mutation = useMutation({
     mutationFn: (data: FormData) =>
       api.post('/auth/change-password', {
-        currentPassword: data.currentPassword || undefined,
+        currentPassword: data.currentPassword,
         newPassword: data.newPassword,
       }),
     onSuccess: () => {
+      setErrorMsg('');
+      setSuccessMsg('Senha atualizada com sucesso! Abrindo o painel…');
       if (user) setAuthUser({ ...user, mustChangePassword: false });
-      navigate('/dashboard', { replace: true });
+      setTimeout(() => navigate('/dashboard', { replace: true, state: { success: 'Senha alterada com sucesso.' } }), 700);
+    },
+    onError: (err) => {
+      setSuccessMsg('');
+      setErrorMsg(getApiErrorMessage(err, 'Não foi possível alterar a senha.'));
     },
   });
 
@@ -57,7 +67,15 @@ export default function ChangePasswordPage() {
           : 'Defina uma nova senha para sua conta.'
       }
     >
-      <form onSubmit={handleSubmit((d) => mutation.mutate(d))} className="space-y-5">
+      {successMsg && <FigmaSuccessBanner message={successMsg} />}
+      {errorMsg && <FigmaErrorBanner message={errorMsg} />}
+      <form
+        onSubmit={handleSubmit((d) => {
+          setErrorMsg('');
+          mutation.mutate(d);
+        })}
+        className="space-y-5"
+      >
         <div>
           <label className="font-display text-xl font-semibold text-white sm:text-2xl">
             {mustChange ? 'Senha temporária' : 'Senha atual'}
@@ -68,6 +86,7 @@ export default function ChangePasswordPage() {
             placeholder={mustChange ? 'Cole a senha temporária' : 'Senha atual'}
             {...register('currentPassword')}
           />
+          {errors.currentPassword && <p className="mt-2 text-sm text-red-400">{errors.currentPassword.message}</p>}
         </div>
         <div>
           <label className="font-display text-xl font-semibold text-white sm:text-2xl">Nova senha</label>
@@ -79,13 +98,7 @@ export default function ChangePasswordPage() {
           <input type="password" className="liga-input-dark mt-3" placeholder="Repita a nova senha" {...register('confirmPassword')} />
           {errors.confirmPassword && <p className="mt-2 text-sm text-red-400">{errors.confirmPassword.message}</p>}
         </div>
-        {mutation.isError && (
-          <p className="text-sm text-red-400">
-            {(mutation.error as { response?: { data?: { message?: string } } })?.response?.data?.message ||
-              'Não foi possível alterar a senha.'}
-          </p>
-        )}
-        <button type="submit" disabled={mutation.isPending} className="liga-btn-primary w-full disabled:opacity-60">
+        <button type="submit" disabled={mutation.isPending || Boolean(successMsg)} className="liga-btn-primary w-full disabled:opacity-60">
           {mutation.isPending ? <Loader2 className="mx-auto h-6 w-6 animate-spin" /> : 'Salvar nova senha'}
         </button>
       </form>

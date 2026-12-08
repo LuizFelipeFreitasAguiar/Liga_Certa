@@ -17,7 +17,17 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const status = error.response?.status;
+    const url = String(error.config?.url || '');
+    // Não derruba a sessão em falhas de login / troca de senha (401 esperado)
+    const isAuthForm =
+      /\/auth\/(login|register|forgot-password|change-password)/.test(url) ||
+      url.includes('auth/login') ||
+      url.includes('auth/register') ||
+      url.includes('auth/change-password') ||
+      url.includes('auth/forgot-password');
+
+    if (status === 401 && !isAuthForm) {
       clearAuthToken();
       if (!window.location.pathname.startsWith('/login')) {
         window.location.href = '/login';

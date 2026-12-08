@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -10,7 +11,10 @@ import {
   FigmaInput,
   FigmaSelect,
   FigmaFormActions,
+  FigmaErrorBanner,
+  FigmaSuccessBanner,
 } from '@/components/layout/FigmaAppUI';
+import { getApiErrorMessage } from '@/utils/apiError';
 import api from '@/api/client';
 
 const schema = z.object({
@@ -27,6 +31,8 @@ type FormData = z.infer<typeof schema>;
 export default function CreateChampionshipPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const { register, handleSubmit, control, formState: { errors } } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: { format: 'LEAGUE', groupCount: 4 },
@@ -37,21 +43,30 @@ export default function CreateChampionshipPage() {
   const mutation = useMutation({
     mutationFn: (data: FormData) => api.post('/championships', data),
     onSuccess: async (res) => {
+      setErrorMsg('');
+      setSuccessMsg('Campeonato criado com sucesso!');
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['championships'] }),
         queryClient.refetchQueries({ queryKey: ['championships'] }),
       ]);
       const id = res.data?.id;
-      navigate(id ? `/championships/${id}` : '/championships');
+      setTimeout(() => navigate(id ? `/championships/${id}` : '/championships'), 500);
+    },
+    onError: (err) => {
+      setSuccessMsg('');
+      setErrorMsg(getApiErrorMessage(err, 'Falha ao criar campeonato.'));
     },
   });
 
   return (
     <div>
       <AppPageHeader title="Novo Campeonato" description="Preencha os dados para criar sua competição." />
+      {successMsg && <FigmaSuccessBanner message={successMsg} />}
+      {errorMsg && <FigmaErrorBanner message={errorMsg} />}
       <FigmaPanel className="max-w-2xl">
         <form
           onSubmit={handleSubmit((d) => {
+            setErrorMsg('');
             const formattedData = {
               ...d,
               groupCount: d.format === 'GROUPS_CUP' ? (d.groupCount ?? 4) : undefined,
