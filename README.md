@@ -1,173 +1,110 @@
 # Liga Certa
 
-Sistema SaaS de gestão de campeonatos esportivos — frontend React + backend NestJS.
+Sistema de gestão de campeonatos esportivos — mobile-first — com contas de organização e times, súmulas, relatórios e logos no Cloudflare R2.
 
 ## Stack
 
 | Camada | Tecnologias |
 |--------|-------------|
-| **Frontend** | React, TypeScript, Vite, TailwindCSS, Shadcn/UI, TanStack Query, React Hook Form, Zod, Framer Motion |
-| **Backend** | NestJS, Prisma ORM, JWT, Bcrypt |
-| **Banco** | MySQL (desacoplado — troca para PostgreSQL/SQL Server apenas via datasource Prisma) |
+| **Frontend** | React, TypeScript, Vite, TailwindCSS, TanStack Query |
+| **Backend** | NestJS, Prisma ORM, JWT |
+| **Banco** | **PostgreSQL / Neon** |
+| **Imagens** | **Cloudflare R2** (`liga-certa-logos`) |
+| **Hospedagem alvo** | Neon + Cloudflare (Pages + Worker de mídia) |
 
-## Estrutura do projeto
+## Estrutura
 
 ```
 liga_certa/
 ├── apps/
-│   ├── web/          # Frontend React (porta 5173)
-│   └── api/          # Backend NestJS (porta 3000)
-├── docs/             # Documentação UX/UI e arquitetura
-└── package.json      # Monorepo npm workspaces
+│   ├── web/            # Frontend React
+│   ├── api/            # Backend NestJS
+│   └── media-worker/   # Worker Cloudflare (upload logos R2)
+├── docs/
+└── package.json
 ```
 
----
-
-## Como iniciar o projeto
+## Como iniciar
 
 ### Pré-requisitos
 
-- [Node.js](https://nodejs.org/) **20+**
-- [npm](https://www.npmjs.com/) **10+**
-- [MySQL](https://www.mysql.com/) **8+** em execução
-- [Git](https://git-scm.com/)
+- Node.js 20+
+- Docker (Postgres local) **ou** connection string Neon
+- npm 10+
 
-### 1. Clonar o repositório
-
-```bash
-git clone https://github.com/HevertonGuimaraes/Liga_Certa.git
-cd Liga_Certa
-```
-
-### 2. Instalar dependências
-
-Na raiz do monorepo:
+### 1. Instalar
 
 ```bash
 npm install
+npm run setup
 ```
 
-### 3. Configurar variáveis de ambiente
+### 2. Variáveis de ambiente
 
-**Backend** — copie o exemplo e edite com seus dados:
-
-```bash
-# Windows (PowerShell)
-copy apps\api\.env.example apps\api\.env
-
-# Linux / macOS
-cp apps/api/.env.example apps/api/.env
-```
-
-Edite `apps/api/.env`:
+`apps/api/.env`:
 
 ```env
-DATABASE_URL="mysql://USUARIO:SENHA@localhost:3306/liga_certa"
+DATABASE_URL="postgresql://liga:liga@localhost:5432/liga_certa?schema=public"
 JWT_SECRET="sua-chave-secreta-forte"
 JWT_EXPIRES_IN="7d"
 PORT=3000
+R2_PUBLIC_BASE_URL="https://pub-e3b287d630ed4ff89e26a007f47741e1.r2.dev"
 ```
 
-**Frontend** — copie o exemplo:
+Para Neon, use a URL com `?sslmode=require`.
 
-```bash
-# Windows
-copy apps\web\.env.example apps\web\.env
-
-# Linux / macOS
-cp apps/web/.env.example apps/web/.env
-```
-
-O arquivo `apps/web/.env` já vem com:
+`apps/web/.env`:
 
 ```env
 VITE_API_URL=http://localhost:3000/api
+VITE_MEDIA_URL=http://localhost:8787
 ```
 
-### 4. Criar o banco de dados MySQL
-
-No MySQL, execute:
-
-```sql
-CREATE DATABASE liga_certa CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-```
-
-### 5. Gerar o Prisma Client e rodar migrations
-
-Na raiz do projeto:
+### 3. Banco
 
 ```bash
-npm run db:generate
-npm run db:migrate
+# Postgres local via Docker
+npm run db:setup -- --docker
+
+# ou só migrations (Neon / Postgres já no ar)
+npm run db:migrate:deploy
+npm run seed
 ```
 
-Na primeira migration, informe um nome (ex.: `init`) quando solicitado.
-
-### 6. Subir a aplicação
-
-Abra **dois terminais** na raiz do projeto:
-
-**Terminal 1 — API:**
+### 4. Subir
 
 ```bash
 npm run dev:api
-```
-
-API disponível em: http://localhost:3000/api
-
-**Terminal 2 — Frontend:**
-
-```bash
 npm run dev:web
+# opcional: npm run dev:media
 ```
 
-Frontend disponível em: http://localhost:5173
+- Web: http://localhost:5173  
+- API: http://localhost:3000/api
 
-### 7. Primeiro acesso
+### Contas demo (após seed)
 
-1. Acesse http://localhost:5173/register
-2. Crie uma conta
-3. Faça login em http://localhost:5173/login
-4. Use o dashboard para gerenciar campeonatos, times, atletas e partidas
+| E-mail | Senha | Papel |
+|--------|-------|-------|
+| admin@ligacerta.app | admin123 | Admin |
+| org@ligacerta.app | admin123 | Organização |
+| time@ligacerta.app | admin123 | Time |
 
----
+## Funcionalidades
 
-## Scripts disponíveis
+- Lista de atletas, confrontos e comissão técnica
+- Conta de time (cadastro de atletas/comissão) e conta admin/organização (placares, súmulas)
+- Criação de torneio: **liga**, **copa** ou **grupos + mata-mata**
+- Seleção de equipes cadastradas ao criar partida
+- Incluir/editar placares, tabela e artilharia
+- Súmulas por confronto
+- Relatórios por rodada: HTML/imprimir/PDF, CSV/Excel, texto
+- Logos dos times no Cloudflare R2
 
-| Comando | Descrição |
-|---------|-----------|
-| `npm run dev:web` | Inicia o frontend em modo desenvolvimento |
-| `npm run dev:api` | Inicia a API NestJS em modo watch |
-| `npm run build:web` | Build de produção do frontend |
-| `npm run build:api` | Build de produção da API |
-| `npm run db:generate` | Gera o Prisma Client |
-| `npm run db:migrate` | Executa migrations no banco |
-| `npm run db:studio` | Abre o Prisma Studio (GUI do banco) |
+## Deploy
 
----
-
-## Módulos da API
-
-- **auth** — Login, cadastro, recuperação de senha (JWT)
-- **users** — Usuários e perfis (ADMIN, ORGANIZER, VIEWER)
-- **championships** — Campeonatos
-- **teams** — Times
-- **players** — Atletas
-- **coaches** — Técnicos
-- **matches** — Partidas
-- **standings** — Classificação
-- **statistics** — Estatísticas e artilharia
-- **public** — Links públicos (torcida, time, campeonato)
-
----
-
-## Documentação adicional
-
-- [Auditoria UX/UI](docs/UX-UI-AUDIT.md)
-- [Arquitetura](docs/ARCHITECTURE.md)
-
----
+Veja [docs/DEPLOY-NEON-CLOUDFLARE.md](docs/DEPLOY-NEON-CLOUDFLARE.md).
 
 ## Licença
 
-Proprietário — Heverton Guimarães
+Proprietário — Heverton Guimarães / Luiz Felipe Freitas Aguiar

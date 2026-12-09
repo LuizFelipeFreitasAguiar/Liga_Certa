@@ -4,9 +4,11 @@ import {
   CoachesController,
   MatchesController,
   StandingsController,
+  GoalsController,
   StatisticsController,
   PublicController,
 } from './controllers/resource-controllers';
+import { ReportsController } from './controllers/reports.controller';
 import {
   PrismaPlayerRepository,
   PrismaCoachRepository,
@@ -15,6 +17,7 @@ import {
   PrismaGoalRepository,
   PrismaInviteLinkRepository,
 } from './repositories/prisma-repositories';
+import { StandingsService } from './services/standings.service';
 
 @Module({
   controllers: [
@@ -22,8 +25,10 @@ import {
     CoachesController,
     MatchesController,
     StandingsController,
+    GoalsController,
     StatisticsController,
     PublicController,
+    ReportsController,
   ],
   providers: [
     PrismaPlayerRepository,
@@ -32,6 +37,8 @@ import {
     PrismaStandingRepository,
     PrismaGoalRepository,
     PrismaInviteLinkRepository,
+    StandingsService,
   ],
+  exports: [StandingsService],
 })
 export class SharedModule {}

@@ -6,49 +6,32 @@
   :root {
     --background: 0 0% 100%;
     --foreground: 222 47% 11%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-    --primary: 160 84% 30%;
+    --card: 222 52% 8%;
+    --card-foreground: 0 0% 100%;
+    --primary: 204 100% 51%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 215 28% 17%;
-    --secondary-foreground: 210 40% 98%;
-    --accent: 38 92% 50%;
-    --accent-foreground: 222 47% 11%;
+    --secondary: 222 52% 16%;
+    --secondary-foreground: 0 0% 100%;
+    --accent: 221 64% 48%;
+    --accent-foreground: 0 0% 100%;
     --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
+    --muted-foreground: 0 0% 31%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
     --success: 142 71% 45%;
     --warning: 38 92% 50%;
-    --info: 217 91% 60%;
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 160 84% 30%;
-    --radius: 0.5rem;
-    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-    --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1);
-    --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1);
-    --shadow-xl: 0 20px 25px -5px rgb(0 0 0 / 0.1);
-  }
-
-  .dark {
-    --background: 222 47% 7%;
-    --foreground: 210 40% 98%;
-    --card: 222 47% 10%;
-    --card-foreground: 210 40% 98%;
-    --primary: 160 84% 39%;
-    --primary-foreground: 0 0% 100%;
-    --secondary: 215 28% 17%;
-    --secondary-foreground: 210 40% 98%;
-    --accent: 38 92% 50%;
-    --accent-foreground: 222 47% 11%;
-    --muted: 217 33% 17%;
-    --muted-foreground: 215 20% 65%;
-    --destructive: 0 63% 31%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 217 33% 17%;
-    --input: 217 33% 17%;
-    --ring: 160 84% 39%;
+    --info: 204 100% 51%;
+    --border: 222 40% 20%;
+    --input: 222 40% 20%;
+    --ring: 204 100% 51%;
+    --radius: 0.75rem;
+    --liga-navy: #010b17;
+    --liga-navy-deep: #010d2c;
+    --liga-navy-panel: #17213d;
+    --liga-blue: #0793ff;
+    --liga-blue-dark: #0054ff;
+    --liga-blue-light: #50b6e9;
+    --liga-surface-light: #ebf7ff;
   }
 
   * {
@@ -56,6 +39,43 @@
   }
 
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    @apply bg-background text-foreground font-body antialiased;
+  }
+}
+
+@layer components {
+  .liga-hero-bg {
+    background: linear-gradient(180deg, #010b17 0%, #010d2c 100%);
+  }
+
+  .liga-glow-orb {
+    @apply pointer-events-none absolute rounded-full blur-3xl opacity-40;
+    background: radial-gradient(circle, #50b6e9 0%, transparent 70%);
+  }
+
+  .liga-input-dark {
+    @apply w-full rounded-xl border-0 bg-[#17213d] px-4 py-3 text-sm text-white placeholder:text-white/50 outline-none focus:ring-2 focus:ring-[#0793ff];
+    font-family: 'Montserrat Alternates', sans-serif;
+  }
+
+  .liga-btn-primary {
+    @apply inline-flex items-center justify-center rounded-xl bg-[#0054ff] px-5 py-3 font-display text-sm font-semibold text-white transition hover:bg-[#0793ff];
+  }
+
+  .liga-btn-outline {
+    @apply inline-flex items-center justify-center rounded-xl border border-white/30 bg-transparent px-5 py-3 font-display text-sm font-semibold text-white transition hover:border-white hover:bg-white/10;
+  }
+
+  .liga-nav-link {
+    @apply font-display text-sm font-medium text-white/80 transition hover:text-white;
+  }
+
+  .liga-card-championship {
+    @apply rounded-2xl bg-[#000d2c] p-6 text-white shadow-lg;
+  }
+
+  .liga-footer-wave {
+    background: linear-gradient(180deg, transparent 0%, #0793ff 40%, #0054ff 100%);
+    clip-path: ellipse(80% 100% at 50% 100%);
   }
 }

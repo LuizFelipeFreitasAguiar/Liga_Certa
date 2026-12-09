@@ -1,4 +1,4 @@
-export type UserRole = 'ADMIN' | 'ORGANIZER' | 'VIEWER';
+export type UserRole = 'ADMIN' | 'ORGANIZER' | 'TEAM' | 'VIEWER';
 
 export interface User {
   id: string;
@@ -7,6 +7,7 @@ export interface User {
   passwordHash: string;
   role: UserRole;
   avatarUrl?: string | null;
+  teamId?: string | null;
   createdAt: Date;
   updatedAt: Date;
   deletedAt?: Date | null;

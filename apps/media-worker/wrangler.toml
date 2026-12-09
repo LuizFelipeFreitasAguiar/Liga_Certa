@@ -1,0 +1,21 @@
+name = "liga-certa-media"
+main = "src/index.ts"
+compatibility_date = "2026-12-08"
+
+[[r2_buckets]]
+binding = "LOGOS"
+bucket_name = "liga-certa-logos"
+
+[vars]
+PUBLIC_BASE_URL = "https://pub-e3b287d630ed4ff89e26a007f47741e1.r2.dev"
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.01

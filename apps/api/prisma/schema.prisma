@@ -3,20 +3,46 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum UserRole {
   ADMIN
   ORGANIZER
+  TEAM
   VIEWER
+  STAFF
+}
+
+enum RegistrationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  INCOMPLETE
+}
+
+enum DocumentType {
+  CPF
+  RG
+}
+
+enum ConsentTermType {
+  PARTICIPATION
+  IMAGE_USE
 }
 
 enum ChampionshipStatus {
   DRAFT
   ACTIVE
   FINISHED
+}
+
+enum ChampionshipFormat {
+  LEAGUE
+  CUP
+  GROUPS_CUP
 }
 
 enum MatchStatus {
@@ -32,97 +58,291 @@ enum InviteLinkType {
   FAN
 }
 
-model User {
-  id           String    @id @default(uuid()) @db.Char(36)
-  name         String    @db.VarChar(120)
-  email        String    @unique @db.VarChar(255)
-  passwordHash String    @map("password_hash") @db.VarChar(255)
-  role         UserRole  @default(ORGANIZER)
-  avatarUrl    String?   @map("avatar_url") @db.VarChar(500)
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
-  deletedAt    DateTime? @map("deleted_at")
+enum StaffRole {
+  HEAD_COACH
+  ASSISTANT
+  PHYSIO
+  DELEGATE
+  OTHER
+}
 
+enum BracketStage {
+  ROUND_OF_32
+  ROUND_OF_16
+  QUARTERFINAL
+  SEMIFINAL
+  THIRD_PLACE
+  FINAL
+  GROUP
+  LEAGUE
+}
+
+model User {
+  id             String    @id @default(uuid())
+  name           String    @db.VarChar(120)
+  email          String    @unique @db.VarChar(255)
+  passwordHash   String    @map("password_hash") @db.VarChar(255)
+  role           UserRole  @default(ORGANIZER)
+  avatarUrl      String?   @map("avatar_url") @db.VarChar(500)
+  teamId         String?   @map("team_id")
+  /// Cota de times liberada pelo admin (organização começa com 4 no gratuito)
+  maxTeams       Int       @default(4) @map("max_teams")
+  /// Fim da validade do plano pago; null = gratuito / sem expiração especial
+  planExpiresAt  DateTime? @map("plan_expires_at")
+  /// Senha temporária: obriga troca no próximo login
+  mustChangePassword Boolean @default(false) @map("must_change_password")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  team          Team?          @relation(fields: [teamId], references: [id])
   championships Championship[]
   settings      Settings?
 
   @@index([email])
+  @@index([role])
+  @@index([teamId])
   @@index([deletedAt])
   @@map("users")
 }
 
 model Championship {
-  id         String             @id @default(uuid()) @db.Char(36)
-  name       String             @db.VarChar(200)
-  season     String             @db.VarChar(20)
-  bannerUrl  String?            @map("banner_url") @db.VarChar(500)
-  status     ChampionshipStatus @default(DRAFT)
-  startDate  DateTime?          @map("start_date")
-  endDate    DateTime?          @map("end_date")
-  ownerId    String             @map("owner_id") @db.Char(36)
-  createdAt  DateTime           @default(now()) @map("created_at")
-  updatedAt  DateTime           @updatedAt @map("updated_at")
-  deletedAt  DateTime?          @map("deleted_at")
+  id                   String             @id @default(uuid())
+  name                 String             @db.VarChar(200)
+  season               String             @db.VarChar(20)
+  description          String?            @db.Text
+  logoUrl              String?            @map("logo_url") @db.VarChar(500)
+  bannerUrl            String?            @map("banner_url") @db.VarChar(500)
+  location             String?            @db.VarChar(300)
+  regulation           String?            @db.Text
+  status               ChampionshipStatus @default(DRAFT)
+  format               ChampionshipFormat @default(LEAGUE)
+  groupCount           Int?               @map("group_count")
+  startDate            DateTime?          @map("start_date")
+  endDate              DateTime?          @map("end_date")
+  registrationStart    DateTime?          @map("registration_start") @db.Date
+  registrationEnd      DateTime?          @map("registration_end") @db.Date
+  maxTeams             Int                @default(64) @map("max_teams")
+  athleteGoal          Int                @default(360) @map("athlete_goal")
+  maxAthletes          Int                @default(360) @map("max_athletes")
+  maxAthletesPerTeam   Int                @default(20) @map("max_athletes_per_team")
+  ageMin               Int                @default(9) @map("age_min")
+  ageMax               Int                @default(15) @map("age_max")
+  ageReferenceDate     DateTime?          @map("age_reference_date") @db.Date
+  termsParticipation   String?            @map("terms_participation") @db.Text
+  termsImageUse        String?            @map("terms_image_use") @db.Text
+  termsVersion         String             @default("v1") @map("terms_version") @db.VarChar(40)
+  primaryColor         String?            @map("primary_color") @db.VarChar(20)
+  secondaryColor       String?            @map("secondary_color") @db.VarChar(20)
+  registrationsOpen    Boolean            @default(false) @map("registrations_open")
+  ownerId              String             @map("owner_id")
+  createdAt            DateTime           @default(now()) @map("created_at")
+  updatedAt            DateTime           @updatedAt @map("updated_at")
+  deletedAt            DateTime?          @map("deleted_at")
 
-  owner      User         @relation(fields: [ownerId], references: [id])
-  teams      Team[]
-  rounds     Round[]
-  standings  Standing[]
-  inviteLinks InviteLink[]
+  owner           User              @relation(fields: [ownerId], references: [id])
+  teams           Team[]
+  rounds          Round[]
+  standings       Standing[]
+  inviteLinks     InviteLink[]
+  groups          Group[]
+  categories      Category[]
+  players         Player[]
+  consentRecords  ConsentRecord[]
+  attendances     Attendance[]
+  auditLogs       AuditLog[]
 
   @@index([ownerId])
   @@index([status])
+  @@index([format])
   @@index([deletedAt])
   @@map("championships")
 }
 
-model Team {
-  id             String    @id @default(uuid()) @db.Char(36)
-  name           String    @db.VarChar(200)
-  shortName      String    @map("short_name") @db.VarChar(10)
-  shieldUrl      String?   @map("shield_url") @db.VarChar(500)
-  championshipId String    @map("championship_id") @db.Char(36)
+model Category {
+  id             String    @id @default(uuid())
+  championshipId String    @map("championship_id")
+  name           String    @db.VarChar(120)
+  ageMin         Int       @map("age_min")
+  ageMax         Int       @map("age_max")
+  maxSlots       Int?      @map("max_slots")
   createdAt      DateTime  @default(now()) @map("created_at")
   updatedAt      DateTime  @updatedAt @map("updated_at")
   deletedAt      DateTime? @map("deleted_at")
 
-  championship   Championship @relation(fields: [championshipId], references: [id])
-  players        Player[]
-  coaches        Coach[]
-  homeMatches    Match[]    @relation("HomeTeam")
-  awayMatches    Match[]    @relation("AwayTeam")
-  standings      Standing[]
-  inviteLinks    InviteLink[]
+  championship Championship @relation(fields: [championshipId], references: [id])
+  teams        Team[]
+  players      Player[]
 
   @@index([championshipId])
+  @@map("categories")
+}
+
+model Group {
+  id             String    @id @default(uuid())
+  name           String    @db.VarChar(50)
+  championshipId String    @map("championship_id")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  championship Championship @relation(fields: [championshipId], references: [id])
+  teams        Team[]
+
+  @@unique([championshipId, name])
+  @@index([championshipId])
+  @@map("groups")
+}
+
+model Team {
+  id                 String             @id @default(uuid())
+  name               String             @db.VarChar(200)
+  shortName          String             @map("short_name") @db.VarChar(10)
+  shieldUrl          String?            @map("shield_url") @db.VarChar(500)
+  championshipId     String?            @map("championship_id")
+  groupId            String?            @map("group_id")
+  categoryId         String?            @map("category_id")
+  responsibleName    String?            @map("responsible_name") @db.VarChar(200)
+  responsibleCpf     String?            @map("responsible_cpf") @db.VarChar(14)
+  phone              String?            @db.VarChar(30)
+  email              String?            @db.VarChar(255)
+  city               String?            @db.VarChar(120)
+  registrationStatus RegistrationStatus @default(PENDING) @map("registration_status")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  deletedAt          DateTime?          @map("deleted_at")
+
+  championship Championship? @relation(fields: [championshipId], references: [id])
+  group        Group?        @relation(fields: [groupId], references: [id])
+  category     Category?     @relation(fields: [categoryId], references: [id])
+  players      Player[]
+  coaches      Coach[]
+  staff        StaffMember[]
+  homeMatches  Match[]       @relation("HomeTeam")
+  awayMatches  Match[]       @relation("AwayTeam")
+  standings    Standing[]
+  inviteLinks  InviteLink[]
+  users        User[]
+  consentRecords ConsentRecord[]
+
+  @@index([championshipId])
+  @@index([groupId])
+  @@index([categoryId])
   @@index([deletedAt])
   @@map("teams")
 }
 
 model Player {
-  id        String    @id @default(uuid()) @db.Char(36)
-  name      String    @db.VarChar(200)
-  number    Int
-  position  String    @db.VarChar(50)
-  photoUrl  String?   @map("photo_url") @db.VarChar(500)
-  teamId    String    @map("team_id") @db.Char(36)
-  createdAt DateTime  @default(now()) @map("created_at")
-  updatedAt DateTime  @updatedAt @map("updated_at")
-  deletedAt DateTime? @map("deleted_at")
+  id                 String              @id @default(uuid())
+  name               String              @db.VarChar(200)
+  number             Int                 @default(0)
+  position           String              @default("ATLETA") @db.VarChar(50)
+  photoUrl           String?             @map("photo_url") @db.VarChar(500)
+  teamId             String              @map("team_id")
+  championshipId     String?             @map("championship_id")
+  categoryId         String?             @map("category_id")
+  birthDate          DateTime?           @map("birth_date") @db.Date
+  documentType       DocumentType?       @map("document_type")
+  documentNumber     String?             @map("document_number") @db.VarChar(30)
+  guardianName       String?             @map("guardian_name") @db.VarChar(200)
+  guardianCpf        String?             @map("guardian_cpf") @db.VarChar(14)
+  guardianPhone      String?             @map("guardian_phone") @db.VarChar(30)
+  guardianEmail      String?             @map("guardian_email") @db.VarChar(255)
+  registrationNumber String?             @map("registration_number") @db.VarChar(40)
+  registrationStatus RegistrationStatus  @default(PENDING) @map("registration_status")
+  qrToken            String?             @unique @map("qr_token") @db.VarChar(64)
+  ageAtReference     Int?                @map("age_at_reference")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+  deletedAt          DateTime?           @map("deleted_at")
 
-  team  Team   @relation(fields: [teamId], references: [id])
-  goals Goal[]
+  team           Team            @relation(fields: [teamId], references: [id])
+  championship   Championship?   @relation(fields: [championshipId], references: [id])
+  category       Category?       @relation(fields: [categoryId], references: [id])
+  goals          Goal[]
+  events         MatchEvent[]    @relation("EventPlayer")
+  assistsOn      MatchEvent[]    @relation("RelatedPlayer")
+  consentRecords ConsentRecord[]
+  attendances    Attendance[]
 
   @@unique([teamId, number])
   @@index([teamId])
+  @@index([championshipId])
+  @@index([categoryId])
+  @@index([documentNumber])
+  @@index([registrationStatus])
   @@index([deletedAt])
   @@map("players")
 }
 
+model ConsentRecord {
+  id             String          @id @default(uuid())
+  championshipId String          @map("championship_id")
+  playerId       String          @map("player_id")
+  teamId         String?         @map("team_id")
+  guardianName   String          @map("guardian_name") @db.VarChar(200)
+  guardianCpf    String          @map("guardian_cpf") @db.VarChar(14)
+  termType       ConsentTermType @map("term_type")
+  termVersion    String          @map("term_version") @db.VarChar(40)
+  termText       String          @map("term_text") @db.Text
+  acceptedAt     DateTime        @default(now()) @map("accepted_at")
+  ipAddress      String?         @map("ip_address") @db.VarChar(64)
+  userAgent      String?         @map("user_agent") @db.Text
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  deletedAt      DateTime?       @map("deleted_at")
+
+  championship Championship @relation(fields: [championshipId], references: [id])
+  player       Player       @relation(fields: [playerId], references: [id])
+  team         Team?        @relation(fields: [teamId], references: [id])
+
+  @@index([championshipId])
+  @@index([playerId])
+  @@map("consent_records")
+}
+
+model Attendance {
+  id             String    @id @default(uuid())
+  championshipId String    @map("championship_id")
+  playerId       String    @map("player_id")
+  attendanceDate DateTime  @map("attendance_date") @db.Date
+  recordedAt     DateTime  @default(now()) @map("recorded_at")
+  recordedBy     String?   @map("recorded_by")
+  note           String?   @db.Text
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+  deletedAt      DateTime? @map("deleted_at")
+
+  championship Championship @relation(fields: [championshipId], references: [id])
+  player       Player       @relation(fields: [playerId], references: [id])
+
+  @@unique([playerId, attendanceDate])
+  @@index([championshipId])
+  @@index([attendanceDate])
+  @@map("attendances")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  userId         String?  @map("user_id")
+  championshipId String?  @map("championship_id")
+  entityType     String   @map("entity_type") @db.VarChar(60)
+  entityId       String   @map("entity_id")
+  action         String   @db.VarChar(60)
+  changesJson    Json?    @map("changes_json")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  championship Championship? @relation(fields: [championshipId], references: [id])
+
+  @@index([championshipId])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
 model Coach {
-  id        String    @id @default(uuid()) @db.Char(36)
+  id        String    @id @default(uuid())
   name      String    @db.VarChar(200)
-  teamId    String    @map("team_id") @db.Char(36)
+  teamId    String    @map("team_id")
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
@@ -134,14 +354,31 @@ model Coach {
   @@map("coaches")
 }
 
+model StaffMember {
+  id        String    @id @default(uuid())
+  name      String    @db.VarChar(200)
+  role      StaffRole @default(OTHER)
+  teamId    String    @map("team_id")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  team Team @relation(fields: [teamId], references: [id])
+
+  @@index([teamId])
+  @@index([deletedAt])
+  @@map("staff_members")
+}
+
 model Round {
-  id             String    @id @default(uuid()) @db.Char(36)
+  id             String       @id @default(uuid())
   number         Int
-  name           String?   @db.VarChar(100)
-  championshipId String    @map("championship_id") @db.Char(36)
-  createdAt      DateTime  @default(now()) @map("created_at")
-  updatedAt      DateTime  @updatedAt @map("updated_at")
-  deletedAt      DateTime? @map("deleted_at")
+  name           String?      @db.VarChar(100)
+  stage          BracketStage @default(LEAGUE)
+  championshipId String       @map("championship_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
 
   championship Championship @relation(fields: [championshipId], references: [id])
   matches      Match[]
@@ -152,22 +389,27 @@ model Round {
 }
 
 model Match {
-  id          String      @id @default(uuid()) @db.Char(36)
-  homeTeamId  String      @map("home_team_id") @db.Char(36)
-  awayTeamId  String      @map("away_team_id") @db.Char(36)
+  id          String      @id @default(uuid())
+  homeTeamId  String      @map("home_team_id")
+  awayTeamId  String      @map("away_team_id")
   homeScore   Int?        @map("home_score")
   awayScore   Int?        @map("away_score")
   status      MatchStatus @default(SCHEDULED)
   scheduledAt DateTime    @map("scheduled_at")
-  roundId     String      @map("round_id") @db.Char(36)
+  venue       String?     @db.VarChar(200)
+  referee     String?     @db.VarChar(200)
+  roundId     String      @map("round_id")
+  bracketSlot Int?        @map("bracket_slot")
   createdAt   DateTime    @default(now()) @map("created_at")
   updatedAt   DateTime    @updatedAt @map("updated_at")
   deletedAt   DateTime?   @map("deleted_at")
 
-  homeTeam Team  @relation("HomeTeam", fields: [homeTeamId], references: [id])
-  awayTeam Team  @relation("AwayTeam", fields: [awayTeamId], references: [id])
-  round    Round @relation(fields: [roundId], references: [id])
+  homeTeam Team        @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeam Team        @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  round    Round       @relation(fields: [roundId], references: [id])
   goals    Goal[]
+  events   MatchEvent[]
+  sheet    MatchSheet?
 
   @@index([roundId])
   @@index([homeTeamId])
@@ -178,11 +420,52 @@ model Match {
   @@map("matches")
 }
 
+model MatchEvent {
+  id               String    @id @default(uuid())
+  matchId          String    @map("match_id")
+  teamId           String    @map("team_id")
+  playerId         String    @map("player_id")
+  eventType        String    @map("event_type") @db.VarChar(20)
+  minute           Int       @default(0)
+  relatedPlayerId  String?   @map("related_player_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+
+  match          Match   @relation(fields: [matchId], references: [id])
+  player         Player  @relation("EventPlayer", fields: [playerId], references: [id])
+  relatedPlayer  Player? @relation("RelatedPlayer", fields: [relatedPlayerId], references: [id])
+
+  @@index([matchId])
+  @@index([playerId])
+  @@index([teamId])
+  @@index([eventType])
+  @@index([deletedAt])
+  @@map("match_events")
+}
+
+model MatchSheet {
+  id              String    @id @default(uuid())
+  matchId         String    @unique @map("match_id")
+  homeLineupJson  Json?     @map("home_lineup_json")
+  awayLineupJson  Json?     @map("away_lineup_json")
+  eventsJson      Json?     @map("events_json")
+  notes           String?   @db.Text
+  publishedAt     DateTime? @map("published_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+  deletedAt       DateTime? @map("deleted_at")
+
+  match Match @relation(fields: [matchId], references: [id])
+
+  @@map("match_sheets")
+}
+
 model Goal {
-  id        String    @id @default(uuid()) @db.Char(36)
+  id        String    @id @default(uuid())
   minute    Int
-  playerId  String    @map("player_id") @db.Char(36)
-  matchId   String    @map("match_id") @db.Char(36)
+  playerId  String    @map("player_id")
+  matchId   String    @map("match_id")
   createdAt DateTime  @default(now()) @map("created_at")
   updatedAt DateTime  @updatedAt @map("updated_at")
   deletedAt DateTime? @map("deleted_at")
@@ -197,9 +480,9 @@ model Goal {
 }
 
 model Standing {
-  id             String    @id @default(uuid()) @db.Char(36)
-  teamId         String    @map("team_id") @db.Char(36)
-  championshipId String    @map("championship_id") @db.Char(36)
+  id             String    @id @default(uuid())
+  teamId         String    @map("team_id")
+  championshipId String    @map("championship_id")
   played         Int       @default(0)
   wins           Int       @default(0)
   draws          Int       @default(0)
@@ -221,11 +504,11 @@ model Standing {
 }
 
 model InviteLink {
-  id             String         @id @default(uuid()) @db.Char(36)
+  id             String         @id @default(uuid())
   slug           String         @unique @db.VarChar(100)
   type           InviteLinkType
-  championshipId String?        @map("championship_id") @db.Char(36)
-  teamId         String?        @map("team_id") @db.Char(36)
+  championshipId String?        @map("championship_id")
+  teamId         String?        @map("team_id")
   isActive       Boolean        @default(true) @map("is_active")
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
@@ -240,13 +523,13 @@ model InviteLink {
 }
 
 model Settings {
-  id              String    @id @default(uuid()) @db.Char(36)
-  userId          String    @unique @map("user_id") @db.Char(36)
-  emailNotifications Boolean @default(true) @map("email_notifications")
-  theme           String    @default("light") @db.VarChar(20)
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
-  deletedAt       DateTime? @map("deleted_at")
+  id                 String    @id @default(uuid())
+  userId             String    @unique @map("user_id")
+  emailNotifications Boolean   @default(true) @map("email_notifications")
+  theme              String    @default("light") @db.VarChar(20)
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+  deletedAt          DateTime? @map("deleted_at")
 
   user User @relation(fields: [userId], references: [id])
 

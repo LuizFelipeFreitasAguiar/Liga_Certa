@@ -12,4 +12,7 @@ coverage/
 .vscode/
 .idea/
 uploads/
-apps/api/prisma/migrations/**/migration_lock.toml
+.dev.vars
+.wrangler/
+apps/edge/dist/
+apps/edge/.wrangler-bundle/

@@ -5,13 +5,26 @@
   "workspaces": [
     "apps/*"
   ],
+  "devDependencies": {
+    "serve": "^14.2.4",
+    "pg": "^8.13.1"
+  },
   "scripts": {
+    "setup": "node scripts/setup-env.mjs",
     "dev:web": "npm run dev -w @liga-certa/web",
     "dev:api": "npm run start:dev -w @liga-certa/api",
     "build:web": "npm run build -w @liga-certa/web",
     "build:api": "npm run build -w @liga-certa/api",
+    "start:api": "npm run start:prod -w @liga-certa/api",
+    "start:web": "npx serve apps/web/dist -s --listen tcp://0.0.0.0:${PORT:-4173}",
     "db:generate": "npm run prisma:generate -w @liga-certa/api",
     "db:migrate": "npm run prisma:migrate -w @liga-certa/api",
-    "db:studio": "npm run prisma:studio -w @liga-certa/api"
+    "db:migrate:deploy": "npm run prisma:migrate:deploy -w @liga-certa/api",
+    "db:setup": "node scripts/db-setup.mjs",
+    "db:setup:docker": "node scripts/db-setup.mjs --docker",
+    "db:studio": "npm run prisma:studio -w @liga-certa/api",
+    "figma:sync": "node scripts/figma-sync.mjs",
+    "seed": "npm run prisma:seed -w @liga-certa/api",
+    "dev:media": "npm run dev -w @liga-certa/media-worker"
   }
 }
