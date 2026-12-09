@@ -24,6 +24,9 @@ export default function ChampionshipShell() {
     return <FigmaErrorBanner message="Torneio não encontrado ou sem permissão." />;
   }
 
+  const role = getAuthRole();
+  const canStaff = role === 'STAFF' || canManage;
+
   const tabs = [
     { to: `/championships/${id}`, end: true, label: 'Visão geral' },
     { to: `/championships/${id}/partidas`, label: 'Partidas' },
@@ -31,11 +34,14 @@ export default function ChampionshipShell() {
     { to: `/championships/${id}/artilharia`, label: 'Atletas' },
     ...(canManage
       ? [
+          { to: `/championships/${id}/inscricoes`, label: 'Inscrições' },
+          { to: `/championships/${id}/config-juventude`, label: 'Config. inscrição' },
           { to: `/championships/${id}/estatisticas`, label: 'Estatísticas' },
           { to: `/championships/${id}/chaveamento`, label: 'Chaveamento' },
           { to: `/championships/${id}/relatorios`, label: 'Relatórios' },
         ]
       : []),
+    ...(canStaff ? [{ to: `/championships/${id}/presenca`, label: 'Presença' }] : []),
   ];
 
   return (

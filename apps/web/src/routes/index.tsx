@@ -18,9 +18,14 @@ const ChampionshipStandingsPage = lazy(() => import('@/pages/championships/Champ
 const ChampionshipTopScorersPage = lazy(() => import('@/pages/championships/ChampionshipTopScorersPage'));
 const ChampionshipStatsPage = lazy(() => import('@/pages/championships/ChampionshipStatsPage'));
 const ChampionshipReportsPage = lazy(() => import('@/pages/championships/ChampionshipReportsPage'));
+const ChampionshipYouthConfigPage = lazy(() => import('@/pages/championships/ChampionshipYouthConfigPage'));
+const ChampionshipRegistrationsPage = lazy(() => import('@/pages/championships/ChampionshipRegistrationsPage'));
+const ChampionshipAttendancePage = lazy(() => import('@/pages/championships/ChampionshipAttendancePage'));
 const EditChampionshipPage = lazy(() => import('@/pages/championships/EditChampionshipPage'));
 const BracketPage = lazy(() => import('@/pages/championships/BracketPage'));
 const JoinChampionshipPage = lazy(() => import('@/pages/championships/JoinChampionshipPage'));
+const PublicRegistrationPage = lazy(() => import('@/pages/public/PublicRegistrationPage'));
+const ComprovantePage = lazy(() => import('@/pages/public/ComprovantePage'));
 const TeamsPage = lazy(() => import('@/pages/teams/TeamsPage'));
 const CreateTeamPage = lazy(() => import('@/pages/teams/CreateTeamPage'));
 const EditTeamPage = lazy(() => import('@/pages/teams/EditTeamPage'));
@@ -48,6 +53,8 @@ export const router = createBrowserRouter([
   { path: '/register', element: <RegisterPage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/p/:slug', element: <PublicPage /> },
+  { path: '/inscricao/:id', element: <PublicRegistrationPage /> },
+  { path: '/comprovante/:token', element: <ComprovantePage /> },
   {
     path: '/change-password',
     element: (
@@ -136,6 +143,30 @@ export const router = createBrowserRouter([
               <OrgOnly>
                 <ChampionshipReportsPage />
               </OrgOnly>
+            ),
+          },
+          {
+            path: 'inscricoes',
+            element: (
+              <OrgOnly>
+                <ChampionshipRegistrationsPage />
+              </OrgOnly>
+            ),
+          },
+          {
+            path: 'config-juventude',
+            element: (
+              <OrgOnly>
+                <ChampionshipYouthConfigPage />
+              </OrgOnly>
+            ),
+          },
+          {
+            path: 'presenca',
+            element: (
+              <RoleRoute allow={['ADMIN', 'ORGANIZER', 'STAFF']}>
+                <ChampionshipAttendancePage />
+              </RoleRoute>
             ),
           },
         ],

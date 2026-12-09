@@ -105,6 +105,34 @@ export default function ChampionshipOverview() {
       {successMsg && <FigmaSuccessBanner message={successMsg} />}
       {errorMsg && <FigmaErrorBanner message={errorMsg} />}
 
+      {canManage && (
+        <FigmaPanel>
+          <h2 className="font-display text-lg font-semibold text-white">Inscrição pública (equipes e atletas)</h2>
+          <p className="mt-1 font-display text-sm text-white/60">
+            Link para responsáveis cadastrarem equipe e atletas (9–15 anos). Configure limites em Config. inscrição.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <a
+              href={`${window.location.origin}/inscricao/${id}`}
+              target="_blank"
+              rel="noreferrer"
+              className="liga-btn-primary text-sm"
+            >
+              Abrir página de inscrição
+            </a>
+            <Link to={`/championships/${id}/inscricoes`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+              Gerenciar inscrições
+            </Link>
+            <Link to={`/championships/${id}/presenca`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+              Presença / QR
+            </Link>
+            <Link to={`/championships/${id}/relatorios`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+              Prestação de contas
+            </Link>
+          </div>
+        </FigmaPanel>
+      )}
+
       {canManage && inviteCode && (
         <FigmaPanel>
           <h2 className="font-display text-lg font-semibold text-white">Código para os times entrarem</h2>

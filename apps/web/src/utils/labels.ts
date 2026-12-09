@@ -23,6 +23,7 @@ export const STANDING_SHORT = {
 export const ROLE_LABELS = {
   ADMIN: 'Administrador',
   ORGANIZER: 'Organização',
+  STAFF: 'Mesário',
   TEAM: 'Time',
   VIEWER: 'Visitante',
 } as const;

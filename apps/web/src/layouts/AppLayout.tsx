@@ -44,7 +44,7 @@ type NavItem = {
 const navItems: NavItem[] = [
   { to: '/dashboard', label: 'Início', icon: LayoutDashboard },
   { to: '/admin/planos', label: 'Liberar planos', icon: BadgeDollarSign, roles: ['ADMIN'] },
-  { to: '/championships', label: 'Campeonatos', icon: Trophy, roles: ['ADMIN', 'ORGANIZER'] },
+  { to: '/championships', label: 'Campeonatos', icon: Trophy, roles: ['ADMIN', 'ORGANIZER', 'STAFF'] },
   { to: '/championships', label: 'Meus torneios', icon: Trophy, roles: ['TEAM'] },
   { to: '/championships/join', label: 'Entrar no torneio', icon: KeyRound, roles: ['TEAM'] },
   { to: '/meu-time', label: 'Meu time', icon: Shield, roles: ['TEAM'] },

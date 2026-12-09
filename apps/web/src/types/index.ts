@@ -1,4 +1,6 @@
-export type UserRole = 'ADMIN' | 'ORGANIZER' | 'TEAM' | 'VIEWER';
+export type UserRole = 'ADMIN' | 'ORGANIZER' | 'TEAM' | 'VIEWER' | 'STAFF';
+
+export type RegistrationStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'INCOMPLETE';
 
 export interface User {
   id: string;
@@ -13,18 +15,47 @@ export interface User {
 
 export type ChampionshipFormat = 'LEAGUE' | 'CUP' | 'GROUPS_CUP';
 
+export interface Category {
+  id: string;
+  name: string;
+  ageMin: number;
+  ageMax: number;
+  maxSlots?: number | null;
+}
+
 export interface Championship {
   id: string;
   name: string;
   season: string;
+  description?: string;
+  logoUrl?: string;
   bannerUrl?: string;
+  location?: string;
+  regulation?: string;
   status: 'DRAFT' | 'ACTIVE' | 'FINISHED';
   format?: ChampionshipFormat;
   groupCount?: number;
   startDate?: string;
   endDate?: string;
+  registrationStart?: string;
+  registrationEnd?: string;
+  maxTeams?: number;
+  athleteGoal?: number;
+  maxAthletes?: number;
+  maxAthletesPerTeam?: number;
+  ageMin?: number;
+  ageMax?: number;
+  ageReferenceDate?: string;
+  termsParticipation?: string;
+  termsImageUse?: string;
+  termsVersion?: string;
+  primaryColor?: string;
+  secondaryColor?: string;
+  registrationsOpen?: boolean;
+  categories?: Category[];
   slug?: string;
   inviteSlug?: string;
+  registrationPublicPath?: string;
 }
 
 export interface Team {
@@ -42,6 +73,14 @@ export interface Player {
   position: string;
   photoUrl?: string;
   teamId: string;
+  birthDate?: string;
+  documentType?: 'CPF' | 'RG';
+  documentNumber?: string;
+  guardianName?: string;
+  registrationNumber?: string;
+  registrationStatus?: RegistrationStatus;
+  qrToken?: string;
+  categoryId?: string;
 }
 
 export interface Coach {

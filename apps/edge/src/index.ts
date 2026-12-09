@@ -3,6 +3,7 @@ import { cors } from 'hono/cors';
 import { sql as makeSql, type Sql } from './db';
 import { authMiddleware, hashPassword, signToken, verifyPassword, type AuthUser } from './auth';
 import type { Env } from './env';
+import { ensureYouthSchema, registerProtectedYouthRoutes, registerPublicYouthRoutes } from './youth';
 
 type Vars = { user: AuthUser; sql: Sql };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -32,6 +33,7 @@ async function ensureSchema(db: Sql) {
   await db`CREATE INDEX IF NOT EXISTS match_events_match_id_idx ON match_events (match_id)`.catch(() => undefined);
   await db`CREATE INDEX IF NOT EXISTS match_events_player_id_idx ON match_events (player_id)`.catch(() => undefined);
   await db`CREATE INDEX IF NOT EXISTS match_events_type_idx ON match_events (event_type)`.catch(() => undefined);
+  await ensureYouthSchema(db);
 }
 
 app.use('/api/*', async (c, next) => {
@@ -231,6 +233,7 @@ app.post('/api/auth/forgot-password', async (c) => {
 });
 
 const api = new Hono<{ Bindings: Env; Variables: Vars }>();
+registerPublicYouthRoutes(api);
 
 api.get('/public/championships', async (c) => {
   const db = makeSql(c.env.DATABASE_URL);
@@ -308,6 +311,7 @@ api.get('/public/:slug', async (c) => {
 });
 
 api.use('*', authMiddleware);
+registerProtectedYouthRoutes(api);
 
 function isOrg(user: AuthUser) {
   return user.role === 'ADMIN' || user.role === 'ORGANIZER';
@@ -441,7 +445,7 @@ api.get('/championships', async (c) => {
   const db = c.get('sql');
   const user = c.get('user');
   let rows: Record<string, unknown>[] = [];
-  if (user.role === 'ADMIN') {
+  if (user.role === 'ADMIN' || user.role === 'STAFF') {
     rows = await db`select * from championships where deleted_at is null order by created_at desc`;
   } else if (user.role === 'TEAM' && user.teamId) {
     rows = await db`
@@ -461,12 +465,17 @@ api.get('/championships', async (c) => {
       id: r.id,
       name: r.name,
       season: r.season,
+      logoUrl: r.logo_url,
       bannerUrl: r.banner_url,
       status: r.status,
       format: r.format,
       groupCount: r.group_count,
       startDate: r.start_date,
       endDate: r.end_date,
+      maxTeams: r.max_teams,
+      athleteGoal: r.athlete_goal,
+      maxAthletes: r.max_athletes,
+      registrationsOpen: r.registrations_open,
     })),
   );
 });
@@ -485,6 +494,8 @@ api.get('/championships/:id', async (c) => {
     }
   } else if (user.role === 'ORGANIZER' && r.owner_id !== user.userId) {
     return c.json({ message: 'Campeonato de outra organização.' }, 403);
+  } else if (user.role === 'STAFF') {
+    // mesário: leitura operacional
   }
   const invites = await db`
     select slug from invite_links
@@ -492,17 +503,48 @@ api.get('/championships/:id', async (c) => {
       and is_active = true and deleted_at is null
     limit 1
   `;
+  const categories = await db`
+    select id, name, age_min, age_max, max_slots from categories
+    where championship_id = ${id} and deleted_at is null order by age_min
+  `.catch(() => []);
   return c.json({
     id: r.id,
     name: r.name,
     season: r.season,
+    description: r.description,
+    logoUrl: r.logo_url,
     bannerUrl: r.banner_url,
+    location: r.location,
+    regulation: r.regulation,
     status: r.status,
     format: r.format,
     groupCount: r.group_count,
     startDate: r.start_date,
     endDate: r.end_date,
+    registrationStart: r.registration_start,
+    registrationEnd: r.registration_end,
+    maxTeams: r.max_teams ?? 64,
+    athleteGoal: r.athlete_goal ?? 360,
+    maxAthletes: r.max_athletes ?? 360,
+    maxAthletesPerTeam: r.max_athletes_per_team ?? 20,
+    ageMin: r.age_min ?? 9,
+    ageMax: r.age_max ?? 15,
+    ageReferenceDate: r.age_reference_date,
+    termsParticipation: r.terms_participation,
+    termsImageUse: r.terms_image_use,
+    termsVersion: r.terms_version ?? 'v1',
+    primaryColor: r.primary_color,
+    secondaryColor: r.secondary_color,
+    registrationsOpen: Boolean(r.registrations_open),
     inviteSlug: user.role === 'TEAM' ? null : invites[0]?.slug || null,
+    categories: (categories || []).map((x: Record<string, unknown>) => ({
+      id: x.id,
+      name: x.name,
+      ageMin: x.age_min,
+      ageMax: x.age_max,
+      maxSlots: x.max_slots,
+    })),
+    registrationPublicPath: `/inscricao/${id}`,
   });
 });
 
@@ -516,6 +558,11 @@ api.post('/championships', async (c) => {
     endDate?: string;
     format?: string;
     groupCount?: number;
+    maxTeams?: number;
+    athleteGoal?: number;
+    maxAthletes?: number;
+    ageMin?: number;
+    ageMax?: number;
   }>();
   const db = c.get('sql');
   const user = c.get('user');
@@ -523,10 +570,24 @@ api.post('/championships', async (c) => {
   const now = new Date().toISOString();
   const format = body.format || 'LEAGUE';
   const groupCount = format === 'GROUPS_CUP' ? body.groupCount ?? 4 : null;
+  const maxTeams = body.maxTeams ?? 64;
+  const athleteGoal = body.athleteGoal ?? 360;
+  const maxAthletes = body.maxAthletes ?? 360;
+  const ageMin = body.ageMin ?? 9;
+  const ageMax = body.ageMax ?? 15;
+  const ageRef = body.startDate ? String(body.startDate).slice(0, 10) : now.slice(0, 10);
   await db`
-    insert into championships (id, name, season, status, format, group_count, start_date, end_date, owner_id, created_at, updated_at)
-    values (${id}, ${body.name}, ${body.season}, 'DRAFT'::"ChampionshipStatus", ${format}::"ChampionshipFormat", ${groupCount},
-      ${body.startDate ?? null}, ${body.endDate ?? null}, ${user.userId}, ${now}, ${now})
+    insert into championships (
+      id, name, season, status, format, group_count, start_date, end_date, owner_id,
+      max_teams, athlete_goal, max_athletes, age_min, age_max, age_reference_date,
+      terms_version, created_at, updated_at
+    )
+    values (
+      ${id}, ${body.name}, ${body.season}, 'DRAFT'::"ChampionshipStatus", ${format}::"ChampionshipFormat", ${groupCount},
+      ${body.startDate ?? null}, ${body.endDate ?? null}, ${user.userId},
+      ${maxTeams}, ${athleteGoal}, ${maxAthletes}, ${ageMin}, ${ageMax}, ${ageRef},
+      'v1', ${now}, ${now}
+    )
   `;
   const slug = slugify(body.name, id);
   await db`
@@ -541,7 +602,33 @@ api.post('/championships', async (c) => {
       `;
     }
   }
-  return c.json({ id, name: body.name, season: body.season, format, groupCount, status: 'DRAFT', inviteSlug: slug }, 201);
+  // Categorias padrão configuráveis (9–15)
+  const defaultCats = [
+    { name: 'Sub-11', ageMin: 9, ageMax: 11 },
+    { name: 'Sub-13', ageMin: 12, ageMax: 13 },
+    { name: 'Sub-15', ageMin: 14, ageMax: 15 },
+  ];
+  for (const cat of defaultCats) {
+    if (cat.ageMin >= ageMin && cat.ageMax <= ageMax) {
+      await db`
+        insert into categories (id, championship_id, name, age_min, age_max, created_at, updated_at)
+        values (${uuid()}, ${id}, ${cat.name}, ${cat.ageMin}, ${cat.ageMax}, ${now}, ${now})
+      `.catch(() => undefined);
+    }
+  }
+  return c.json({
+    id,
+    name: body.name,
+    season: body.season,
+    format,
+    groupCount,
+    status: 'DRAFT',
+    inviteSlug: slug,
+    maxTeams,
+    athleteGoal,
+    maxAthletes,
+    registrationPublicPath: `/inscricao/${id}`,
+  }, 201);
 });
 
 api.patch('/championships/:id', async (c) => {
@@ -2149,19 +2236,31 @@ api.post('/auth/change-password', async (c) => {
   return c.json({ message: 'Senha atualizada.', mustChangePassword: false });
 });
 
-// Logo upload on same worker
+// Logo / mídia upload on same worker (R2)
 api.post('/upload', async (c) => {
   const form = await c.req.formData();
   const file = form.get('file');
+  const folderRaw = String(form.get('folder') || 'logos');
   if (!file || typeof file === 'string') return c.json({ error: 'Missing file' }, 400);
   const blob = file as File;
   if (!blob.type.startsWith('image/')) return c.json({ error: 'image only' }, 415);
-  if (blob.size > 2 * 1024 * 1024) return c.json({ error: 'too large' }, 413);
-  const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : blob.type.includes('svg') ? 'svg' : 'jpg';
-  const key = `logos/${crypto.randomUUID()}.${ext}`;
-  await c.env.LOGOS.put(key, await blob.arrayBuffer(), { httpMetadata: { contentType: blob.type } });
+  if (blob.size > 3 * 1024 * 1024) return c.json({ error: 'too large (max 3MB)' }, 413);
+  const allowed = ['logos', 'championships', 'teams', 'athletes', 'matches'];
+  const folder = allowed.includes(folderRaw) ? folderRaw : 'logos';
+  const ext = blob.type.includes('webp')
+    ? 'webp'
+    : blob.type.includes('png')
+      ? 'png'
+      : blob.type.includes('svg')
+        ? 'svg'
+        : 'jpg';
+  const key = `${folder}/${crypto.randomUUID()}.${ext}`;
+  await c.env.LOGOS.put(key, await blob.arrayBuffer(), {
+    httpMetadata: { contentType: blob.type },
+    customMetadata: { private: folder === 'athletes' ? '1' : '0' },
+  });
   const base = c.env.PUBLIC_BASE_URL.replace(/\/$/, '');
-  return c.json({ key, url: `${base}/${key}` }, 201);
+  return c.json({ key, url: `${base}/${key}`, access: folder === 'athletes' ? 'restricted' : 'public' }, 201);
 });
 
 app.route('/api', api);
