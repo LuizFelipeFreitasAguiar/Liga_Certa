@@ -14,11 +14,11 @@ export function HomeContactSection() {
 
       <div className="relative mx-auto flex max-w-7xl flex-col items-start justify-between gap-10 lg:flex-row lg:items-center">
         <div className="max-w-2xl">
-          <p className="font-display text-2xl font-bold text-white sm:text-3xl">Está com dúvidas?</p>
-          <h2 className="mt-2 font-display text-3xl font-black text-white sm:text-5xl lg:text-6xl">
-            Fale conosco
+          <p className="font-display text-sm font-semibold uppercase tracking-wide text-white/80">Dúvidas sobre o campeonato</p>
+          <h2 className="mt-2 font-display text-3xl font-semibold text-white sm:text-4xl">
+            Fale com a Liga Certa
           </h2>
-          <p className="mt-4 font-display text-lg font-bold text-white/90 sm:text-2xl">
+          <p className="mt-3 font-display text-base text-white/90">
             WhatsApp {CONTACT_WHATSAPP_DISPLAY} · {CONTACT_EMAIL}
           </p>
         </div>

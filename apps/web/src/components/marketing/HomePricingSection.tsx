@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import { Mail, MessageCircle } from 'lucide-react';
 import {
   CONTACT_EMAIL,
@@ -21,29 +20,19 @@ export function HomePricingSection() {
         }}
       />
       <div className="relative mx-auto max-w-7xl px-6 lg:px-12">
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          whileInView={{ opacity: 1, y: 0 }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.45 }}
-          className="text-center"
-        >
+        <div className="text-center">
           <p className="font-display text-sm font-semibold uppercase tracking-[0.2em] text-liga-blue">Planos</p>
           <h2 className="mt-3 font-display text-3xl font-semibold sm:text-4xl">Escolha o pacote da sua liga</h2>
           <p className="mx-auto mt-3 max-w-2xl font-display text-white/70">
             Todos os planos pagos usam R$ {PRICE_PER_PARTICIPANT},00 por participante e validade de 60 dias.
             Conta de time é livre. Para assinar, fale no WhatsApp ou e-mail — o admin libera a cota no e-mail da organização.
           </p>
-        </motion.div>
+        </div>
 
         <div className="mt-12 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-          {PLAN_OPTIONS.map((plan, i) => (
-            <motion.article
+          {PLAN_OPTIONS.map((plan) => (
+            <article
               key={plan.id}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.4, delay: i * 0.06 }}
               className={
                 plan.featured
                   ? 'flex flex-col rounded-3xl border border-liga-blue/50 bg-liga-blue/15 p-6 backdrop-blur'
@@ -111,17 +100,11 @@ export function HomePricingSection() {
                   </a>
                 </div>
               )}
-            </motion.article>
+            </article>
           ))}
         </div>
 
-        <motion.div
-          initial={{ opacity: 0 }}
-          whileInView={{ opacity: 1 }}
-          viewport={{ once: true }}
-          transition={{ delay: 0.2 }}
-          className="mt-10 rounded-2xl border border-white/10 bg-black/20 px-6 py-5 text-center"
-        >
+        <div className="mt-10 rounded-2xl border border-white/10 bg-black/20 px-6 py-5 text-center">
           <p className="font-display text-white/75">
             Precisa de outra quantidade? Montamos sob medida.
           </p>
@@ -140,7 +123,7 @@ export function HomePricingSection() {
               {CONTACT_EMAIL}
             </a>
           </div>
-        </motion.div>
+        </div>
       </div>
     </section>
   );

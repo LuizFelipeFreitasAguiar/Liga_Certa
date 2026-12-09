@@ -50,7 +50,7 @@ export function FigmaFormField({
 }) {
   return (
     <div>
-      <label className="font-display text-lg font-semibold text-white sm:text-xl">{label}</label>
+      <label className="font-display text-sm font-semibold text-white">{label}</label>
       <div className="mt-2">{children}</div>
       {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
     </div>

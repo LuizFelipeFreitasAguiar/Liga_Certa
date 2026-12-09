@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
 import { cn } from '@/utils/cn';
-import { getAuthRole, isAuthenticated } from '@/utils/auth';
+import { clearAuthToken, getAuthRole, getAuthUser, isAuthenticated } from '@/utils/auth';
 import { isOrgRole } from '@/utils/labels';
 import { LigaLogo } from '@/components/layout/LigaLogo';
 
@@ -21,6 +21,7 @@ export function MarketingHeader({ variant = 'transparent' }: MarketingHeaderProp
   const location = useLocation();
   const loggedIn = isAuthenticated();
   const role = getAuthRole();
+  const user = getAuthUser();
   const org = isOrgRole(role);
   const isAuthPage = location.pathname.startsWith('/login') || location.pathname.startsWith('/register');
   const [open, setOpen] = useState(false);
@@ -28,8 +29,16 @@ export function MarketingHeader({ variant = 'transparent' }: MarketingHeaderProp
   const accountLinks = [
     { href: '/dashboard', label: 'Início' },
     { href: '/championships', label: org || role === 'STAFF' ? 'Competições' : 'Meus torneios' },
-    org ? { href: '/teams', label: 'Equipes' } : { href: '/meu-time', label: 'Meu time' },
+    ...(org
+      ? [{ href: '/teams', label: 'Equipes' }]
+      : role === 'TEAM'
+        ? [
+            { href: '/championships/join', label: 'Entrar no torneio' },
+            { href: '/meu-time', label: 'Meu time' },
+          ]
+        : []),
     { href: '/planos', label: 'Planos' },
+    { href: '/tutorial', label: 'Ajuda' },
     ...(role === 'ADMIN' ? [{ href: '/admin/planos', label: 'Liberar planos' }] : []),
   ];
 
@@ -62,16 +71,20 @@ export function MarketingHeader({ variant = 'transparent' }: MarketingHeaderProp
 
         <div className="flex items-center gap-2">
           {loggedIn ? (
-            <Link
-              to="/dashboard"
-              className="hidden rounded-xl bg-liga-blue px-5 py-2.5 font-body text-base font-medium text-white transition hover:bg-liga-blue/90 sm:inline-flex"
+            <button
+              type="button"
+              onClick={() => {
+                clearAuthToken();
+                window.location.href = '/';
+              }}
+              className="hidden rounded-xl border border-white/20 px-4 py-2.5 font-display text-sm text-white hover:bg-white/10 sm:inline-flex"
             >
-              Minha conta
-            </Link>
+              Sair{user?.name ? ` · ${user.name.split(' ')[0]}` : ''}
+            </button>
           ) : (
             <Link
               to={isAuthPage ? '/register' : '/login'}
-              className="rounded-xl bg-liga-blue px-5 py-2.5 font-body text-base font-medium text-white transition hover:bg-liga-blue/90"
+              className="rounded-xl bg-liga-blue px-3 py-2 font-body text-sm font-medium text-white transition hover:bg-liga-blue/90 sm:px-5 sm:py-2.5 sm:text-base"
             >
               {isAuthPage ? 'Criar conta' : 'Acessar conta'}
             </Link>
@@ -100,13 +113,16 @@ export function MarketingHeader({ variant = 'transparent' }: MarketingHeaderProp
             </Link>
           ))}
           {loggedIn && (
-            <Link
-              to="/dashboard"
-              onClick={() => setOpen(false)}
-              className="mt-1 rounded-xl bg-liga-blue px-4 py-3 text-center font-display text-base font-semibold text-white"
+            <button
+              type="button"
+              onClick={() => {
+                clearAuthToken();
+                window.location.href = '/';
+              }}
+              className="mt-1 rounded-xl border border-white/20 px-4 py-3 text-center font-display text-sm text-white"
             >
-              Minha conta
-            </Link>
+              Sair
+            </button>
           )}
         </nav>
       )}

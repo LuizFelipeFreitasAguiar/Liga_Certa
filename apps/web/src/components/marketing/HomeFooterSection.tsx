@@ -16,8 +16,8 @@ export function HomeFooterSection() {
         <div className="mx-auto grid max-w-7xl gap-10 sm:grid-cols-2 lg:grid-cols-4">
           <div>
             <LigaLogo imageClassName="h-14 sm:h-16" />
-            <p className="mt-4 font-display text-white/60">
-              O jeito mais fácil de criar e gerenciar campeonatos esportivos.
+            <p className="mt-4 font-display text-sm leading-relaxed text-white/60">
+              Painel para organizar campeonatos: inscrições, jogos, presença e relatórios.
             </p>
           </div>
 
