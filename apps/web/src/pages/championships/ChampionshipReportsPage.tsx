@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Download, FileText, Printer, Table2 } from 'lucide-react';
+import { Download, FileText, Printer, Table2, Users, ClipboardCheck, CalendarDays } from 'lucide-react';
 import { FigmaPanel, FigmaFormField, FigmaSelect, FigmaErrorBanner } from '@/components/layout/FigmaAppUI';
+import { FormSection } from '@/components/FormSection';
 import { LoadingState } from '@/design-system/components';
 import api from '@/api/client';
 import { getAuthToken } from '@/utils/auth';
 import type { Team } from '@/types';
+import { cn } from '@/utils/cn';
 
 type ExportFormat = 'pdf' | 'csv' | 'txt' | 'html' | 'xlsx';
+type ReportHub = 'athletes' | 'execution' | 'rounds';
 
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -64,6 +67,7 @@ async function fetchExecutionReport(championshipId: string, format: string) {
 
 export default function ChampionshipReportsPage() {
   const { id: championshipId = '' } = useParams();
+  const [hub, setHub] = useState<ReportHub>('athletes');
   const [roundNumber, setRoundNumber] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -82,8 +86,7 @@ export default function ChampionshipReportsPage() {
 
   const { data: teams } = useQuery({
     queryKey: ['teams', championshipId],
-    queryFn: () =>
-      api.get<Team[]>('/teams', { params: { championshipId } }).then((r) => r.data),
+    queryFn: () => api.get<Team[]>('/teams', { params: { championshipId } }).then((r) => r.data),
     enabled: Boolean(championshipId),
   });
 
@@ -100,8 +103,7 @@ export default function ChampionshipReportsPage() {
     try {
       const blob = await fetchRoundBlob(championshipId, Number(roundNumber), format);
       if (format === 'pdf' || format === 'html') {
-        const url = URL.createObjectURL(blob);
-        window.open(url, '_blank');
+        window.open(URL.createObjectURL(blob), '_blank');
       } else {
         triggerDownload(blob, `rodada-${roundNumber}.${format === 'csv' ? 'csv' : 'txt'}`);
       }
@@ -125,10 +127,9 @@ export default function ChampionshipReportsPage() {
       });
       const blob = await res.blob();
       if (format === 'pdf') {
-        const url = URL.createObjectURL(blob);
-        window.open(url, '_blank');
+        window.open(URL.createObjectURL(blob), '_blank');
       } else {
-        triggerDownload(blob, `atletas-${reportType}.${format === 'xlsx' ? 'csv' : 'csv'}`);
+        triggerDownload(blob, `atletas-${reportType}.csv`);
       }
     } catch {
       setError('Não foi possível exportar a relação de atletas.');
@@ -144,11 +145,8 @@ export default function ChampionshipReportsPage() {
     try {
       const res = await fetchExecutionReport(championshipId, format);
       const blob = await res.blob();
-      if (format === 'pdf') {
-        window.open(URL.createObjectURL(blob), '_blank');
-      } else {
-        triggerDownload(blob, `prestacao-contas.csv`);
-      }
+      if (format === 'pdf') window.open(URL.createObjectURL(blob), '_blank');
+      else triggerDownload(blob, `prestacao-contas.csv`);
     } catch {
       setError('Não foi possível gerar o relatório consolidado.');
     } finally {
@@ -156,19 +154,49 @@ export default function ChampionshipReportsPage() {
     }
   };
 
-  if (isLoading) return <LoadingState message="Carregando rodadas..." />;
+  if (isLoading) return <LoadingState message="Carregando relatórios..." />;
+
+  const hubs: Array<{ id: ReportHub; label: string; desc: string; icon: typeof Users }> = [
+    { id: 'athletes', label: 'Atletas', desc: 'Por equipe, categoria e situação', icon: Users },
+    { id: 'execution', label: 'Prestação de contas', desc: 'Consolidado do projeto', icon: ClipboardCheck },
+    { id: 'rounds', label: 'Súmulas / rodadas', desc: 'Exportação por rodada', icon: CalendarDays },
+  ];
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <div>
-        <h2 className="mb-2 font-display text-2xl font-semibold text-white">Prestação de contas</h2>
-        <p className="mb-4 font-display text-sm text-white/60">
-          Relação nominal de atletas, autorizações e consolidado para o instituto (ICSM). Dados pessoais só para perfis autorizados.
+        <h2 className="font-display text-2xl font-semibold text-white">Central de relatórios</h2>
+        <p className="mt-1 font-display text-sm text-white/55">
+          Escolha a finalidade, aplique filtros e exporte no formato desejado.
         </p>
-        {error && <FigmaErrorBanner message={error} />}
-        <FigmaPanel className="space-y-4">
+      </div>
+
+      {error && <FigmaErrorBanner message={error} />}
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        {hubs.map(({ id, label, desc, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setHub(id)}
+            className={cn(
+              'rounded-2xl border p-4 text-left transition',
+              hub === id
+                ? 'border-liga-blue bg-liga-blue/15 ring-1 ring-liga-blue/40'
+                : 'border-white/10 bg-white/5 hover:border-white/25',
+            )}
+          >
+            <Icon className="mb-2 h-5 w-5 text-liga-blue" />
+            <p className="font-display font-semibold text-white">{label}</p>
+            <p className="mt-1 font-display text-xs text-white/50">{desc}</p>
+          </button>
+        ))}
+      </div>
+
+      {hub === 'athletes' && (
+        <FormSection title="Atletas por equipe / situação" description="Passo a passo: filtros → formato → baixar.">
           <div className="grid gap-4 sm:grid-cols-3">
-            <FigmaFormField label="Tipo de relatório">
+            <FigmaFormField label="Tipo">
               <FigmaSelect value={reportType} onChange={(e) => setReportType(e.target.value)}>
                 <option value="general">Relação geral</option>
                 <option value="approved">Aprovadas</option>
@@ -177,7 +205,7 @@ export default function ChampionshipReportsPage() {
                 <option value="consents">Autorizações assinadas</option>
               </FigmaSelect>
             </FigmaFormField>
-            <FigmaFormField label="Equipe (opcional)">
+            <FigmaFormField label="Equipe">
               <FigmaSelect value={teamId} onChange={(e) => setTeamId(e.target.value)}>
                 <option value="">Todas</option>
                 {(teams || []).map((t) => (
@@ -198,85 +226,76 @@ export default function ChampionshipReportsPage() {
             </FigmaFormField>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
-            <button
-              type="button"
-              disabled={!!busy}
-              onClick={() => exportAthletes('xlsx')}
-              className="liga-btn-primary inline-flex items-center justify-center gap-2 text-sm disabled:opacity-50"
-            >
-              <Table2 className="h-4 w-4" /> {busy === 'ath-xlsx' ? 'Gerando…' : 'Excel / CSV'}
-            </button>
-            <button
-              type="button"
-              disabled={!!busy}
-              onClick={() => exportAthletes('csv')}
-              className="rounded-xl border border-white/20 px-4 py-3 font-display text-sm text-white hover:bg-white/10 disabled:opacity-50 inline-flex items-center justify-center gap-2"
-            >
-              <Download className="h-4 w-4" /> {busy === 'ath-csv' ? 'Gerando…' : 'CSV'}
-            </button>
-            <button
-              type="button"
-              disabled={!!busy}
-              onClick={() => exportAthletes('pdf')}
-              className="rounded-xl border border-white/20 px-4 py-3 font-display text-sm text-white hover:bg-white/10 disabled:opacity-50 inline-flex items-center justify-center gap-2"
-            >
-              <Printer className="h-4 w-4" /> {busy === 'ath-pdf' ? 'Gerando…' : 'PDF'}
-            </button>
+            <ExportBtn busy={busy === 'ath-xlsx'} disabled={!!busy} onClick={() => exportAthletes('xlsx')} icon={Table2} label="Excel / CSV" primary />
+            <ExportBtn busy={busy === 'ath-csv'} disabled={!!busy} onClick={() => exportAthletes('csv')} icon={Download} label="CSV" />
+            <ExportBtn busy={busy === 'ath-pdf'} disabled={!!busy} onClick={() => exportAthletes('pdf')} icon={Printer} label="PDF" />
           </div>
-          <div className="border-t border-white/10 pt-4">
-            <p className="mb-3 text-sm text-white/70">Relatório consolidado de execução do projeto</p>
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                disabled={!!busy}
-                onClick={() => exportExecution('csv')}
-                className="rounded-xl border border-white/20 px-4 py-3 font-display text-sm text-white hover:bg-white/10 disabled:opacity-50"
-              >
-                {busy === 'exec-csv' ? 'Gerando…' : 'Consolidado Excel/CSV'}
-              </button>
-              <button
-                type="button"
-                disabled={!!busy}
-                onClick={() => exportExecution('pdf')}
-                className="rounded-xl border border-white/20 px-4 py-3 font-display text-sm text-white hover:bg-white/10 disabled:opacity-50"
-              >
-                {busy === 'exec-pdf' ? 'Gerando…' : 'Consolidado PDF'}
-              </button>
-            </div>
-          </div>
-        </FigmaPanel>
-      </div>
+        </FormSection>
+      )}
 
-      <div>
-        <h2 className="mb-2 font-display text-2xl font-semibold text-white">Súmulas por rodada</h2>
-        <p className="mb-6 font-display text-sm text-white/60">Exporte a rodada deste torneio em PDF, Excel, texto ou HTML.</p>
-        <FigmaPanel className="max-w-xl space-y-4">
-          <FigmaFormField label="Rodada">
-            <FigmaSelect value={roundNumber} onChange={(e) => setRoundNumber(e.target.value)}>
-              <option value="">Selecione...</option>
-              {rounds.map((r) => (
-                <option key={r.number} value={r.number}>
-                  {r.name || `Rodada ${r.number}`}
-                </option>
-              ))}
-            </FigmaSelect>
-          </FigmaFormField>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <button type="button" disabled={!roundNumber || !!busy} onClick={() => exportRound('pdf')} className="liga-btn-primary inline-flex items-center justify-center gap-2 text-sm disabled:opacity-50">
-              <Printer className="h-4 w-4" /> {busy === 'round-pdf' ? 'Gerando…' : 'PDF / Imprimir'}
-            </button>
-            <button type="button" disabled={!roundNumber || !!busy} onClick={() => exportRound('csv')} className="rounded-xl border border-white/20 px-4 py-3 font-display text-sm text-white hover:bg-white/10 disabled:opacity-50 inline-flex items-center justify-center gap-2">
-              <Table2 className="h-4 w-4" /> {busy === 'round-csv' ? 'Gerando…' : 'Excel (CSV)'}
-            </button>
-            <button type="button" disabled={!roundNumber || !!busy} onClick={() => exportRound('txt')} className="rounded-xl border border-white/20 px-4 py-3 font-display text-sm text-white hover:bg-white/10 disabled:opacity-50 inline-flex items-center justify-center gap-2">
-              <FileText className="h-4 w-4" /> {busy === 'round-txt' ? 'Gerando…' : 'Texto'}
-            </button>
-            <button type="button" disabled={!roundNumber || !!busy} onClick={() => exportRound('html')} className="rounded-xl border border-white/20 px-4 py-3 font-display text-sm text-white hover:bg-white/10 disabled:opacity-50 inline-flex items-center justify-center gap-2">
-              <Download className="h-4 w-4" /> {busy === 'round-html' ? 'Gerando…' : 'HTML'}
-            </button>
+      {hub === 'execution' && (
+        <FormSection title="Prestação de contas" description="Consolidado de execução para o instituto.">
+          <div className="flex flex-wrap gap-3">
+            <ExportBtn busy={busy === 'exec-csv'} disabled={!!busy} onClick={() => exportExecution('csv')} icon={Table2} label="Consolidado Excel/CSV" primary />
+            <ExportBtn busy={busy === 'exec-pdf'} disabled={!!busy} onClick={() => exportExecution('pdf')} icon={Printer} label="Consolidado PDF" />
           </div>
-        </FigmaPanel>
-      </div>
+        </FormSection>
+      )}
+
+      {hub === 'rounds' && (
+        <FormSection title="Súmulas por rodada">
+          <FigmaPanel className="max-w-xl space-y-4 border border-white/10 bg-transparent p-0 sm:p-0">
+            <FigmaFormField label="Rodada">
+              <FigmaSelect value={roundNumber} onChange={(e) => setRoundNumber(e.target.value)}>
+                <option value="">Selecione...</option>
+                {rounds.map((r) => (
+                  <option key={r.number} value={r.number}>
+                    {r.name || `Rodada ${r.number}`}
+                  </option>
+                ))}
+              </FigmaSelect>
+            </FigmaFormField>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <ExportBtn busy={busy === 'round-pdf'} disabled={!roundNumber || !!busy} onClick={() => exportRound('pdf')} icon={Printer} label="PDF" primary />
+              <ExportBtn busy={busy === 'round-csv'} disabled={!roundNumber || !!busy} onClick={() => exportRound('csv')} icon={Table2} label="Excel (CSV)" />
+              <ExportBtn busy={busy === 'round-txt'} disabled={!roundNumber || !!busy} onClick={() => exportRound('txt')} icon={FileText} label="Texto" />
+              <ExportBtn busy={busy === 'round-html'} disabled={!roundNumber || !!busy} onClick={() => exportRound('html')} icon={Download} label="HTML" />
+            </div>
+          </FigmaPanel>
+        </FormSection>
+      )}
     </div>
+  );
+}
+
+function ExportBtn({
+  label,
+  icon: Icon,
+  onClick,
+  busy,
+  disabled,
+  primary,
+}: {
+  label: string;
+  icon: typeof Download;
+  onClick: () => void;
+  busy?: boolean;
+  disabled?: boolean;
+  primary?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 font-display text-sm disabled:opacity-50',
+        primary
+          ? 'bg-liga-blue font-semibold text-white hover:bg-liga-blue/90'
+          : 'border border-white/20 text-white hover:bg-white/10',
+      )}
+    >
+      <Icon className="h-4 w-4" /> {busy ? 'Gerando…' : label}
+    </button>
   );
 }

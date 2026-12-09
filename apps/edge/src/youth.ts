@@ -1063,7 +1063,7 @@ export function registerProtectedYouthRoutes(youth: App) {
     let rows: Record<string, unknown>[] = [];
     if (token) {
       rows = await db`
-        select p.id, p.name, p.registration_number, p.registration_status, p.qr_token,
+        select p.id, p.name, p.registration_number, p.registration_status, p.qr_token, p.photo_url,
                t.name as team_name, cat.name as category_name
         from players p
         join teams t on t.id = p.team_id
@@ -1073,7 +1073,7 @@ export function registerProtectedYouthRoutes(youth: App) {
       `;
     } else if (registrationNumber) {
       rows = await db`
-        select p.id, p.name, p.registration_number, p.registration_status, p.qr_token,
+        select p.id, p.name, p.registration_number, p.registration_status, p.qr_token, p.photo_url,
                t.name as team_name, cat.name as category_name
         from players p
         join teams t on t.id = p.team_id
@@ -1084,7 +1084,7 @@ export function registerProtectedYouthRoutes(youth: App) {
       `;
     } else if (name) {
       rows = await db`
-        select p.id, p.name, p.registration_number, p.registration_status, p.qr_token,
+        select p.id, p.name, p.registration_number, p.registration_status, p.qr_token, p.photo_url,
                t.name as team_name, cat.name as category_name
         from players p
         join teams t on t.id = p.team_id
@@ -1113,6 +1113,7 @@ export function registerProtectedYouthRoutes(youth: App) {
         categoryName: r.category_name,
         registrationNumber: r.registration_number,
         registrationStatus: r.registration_status,
+        photoUrl: r.photo_url ?? null,
         alreadyPresentToday: att.length > 0,
         presentAt: att[0]?.recorded_at ?? null,
       });

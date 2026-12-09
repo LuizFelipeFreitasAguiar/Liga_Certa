@@ -27,6 +27,9 @@ function isNavActive(pathname: string, to: string) {
     if (!pathname.startsWith('/championships/')) return false;
     return !pathname.startsWith('/championships/join') && !pathname.startsWith('/championships/new');
   }
+  if (to === '/teams') {
+    return pathname === '/teams' || pathname.startsWith('/teams/');
+  }
   if (to === '/meu-time' || to === '/teams/new') {
     return pathname === '/meu-time' || pathname === '/teams/new' || /^\/teams\/[^/]+/.test(pathname);
   }
@@ -44,13 +47,13 @@ type NavItem = {
 const navItems: NavItem[] = [
   { to: '/dashboard', label: 'Início', icon: LayoutDashboard },
   { to: '/admin/planos', label: 'Liberar planos', icon: BadgeDollarSign, roles: ['ADMIN'] },
-  { to: '/championships', label: 'Campeonatos', icon: Trophy, roles: ['ADMIN', 'ORGANIZER', 'STAFF'] },
+  { to: '/championships', label: 'Competições', icon: Trophy, roles: ['ADMIN', 'ORGANIZER', 'STAFF'] },
+  { to: '/teams', label: 'Equipes', icon: Users, roles: ['ADMIN', 'ORGANIZER'] },
   { to: '/championships', label: 'Meus torneios', icon: Trophy, roles: ['TEAM'] },
   { to: '/championships/join', label: 'Entrar no torneio', icon: KeyRound, roles: ['TEAM'] },
   { to: '/meu-time', label: 'Meu time', icon: Shield, roles: ['TEAM'] },
-  { to: '/players', label: 'Atletas', icon: Users, roles: ['TEAM'] },
   { to: '/coaches', label: 'Comissão', icon: ClipboardList, roles: ['TEAM'] },
-  { to: '/tutorial', label: 'Tutorial', icon: BookOpen },
+  { to: '/tutorial', label: 'Ajuda', icon: BookOpen },
 ];
 
 export function AppLayout() {

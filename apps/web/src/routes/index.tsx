@@ -106,19 +106,19 @@ export const router = createBrowserRouter([
         ),
       },
       {
-        path: '/championships/:id/partidas/nova',
-        element: (
-          <OrgOnly>
-            <CreateMatchPage />
-          </OrgOnly>
-        ),
-      },
-      {
         path: '/championships/:id',
         element: <ChampionshipShell />,
         children: [
           { index: true, element: <ChampionshipOverview /> },
           { path: 'partidas', element: <ChampionshipMatchesPage /> },
+          {
+            path: 'partidas/nova',
+            element: (
+              <OrgOnly>
+                <CreateMatchPage />
+              </OrgOnly>
+            ),
+          },
           { path: 'classificacao', element: <ChampionshipStandingsPage /> },
           { path: 'artilharia', element: <ChampionshipTopScorersPage /> },
           {

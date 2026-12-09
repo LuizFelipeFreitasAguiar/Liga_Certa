@@ -1,7 +1,8 @@
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { FigmaPanel, FigmaErrorBanner, FigmaSuccessBanner, FigmaFormField, FigmaInput } from '@/components/layout/FigmaAppUI';
+import { FigmaErrorBanner, FigmaSuccessBanner, FigmaFormField, FigmaInput } from '@/components/layout/FigmaAppUI';
+import { FormSection } from '@/components/FormSection';
 import { TeamBadge } from '@/components/TeamBadge';
 import { getApiErrorMessage } from '@/utils/apiError';
 import { getAuthUser } from '@/utils/auth';
@@ -22,7 +23,7 @@ export default function ChampionshipOverview() {
   const [groupCount, setGroupCount] = useState(String(championship.groupCount || 4));
   const [drawResult, setDrawResult] = useState<Array<{ groupName: string; teams: Array<{ id: string; name: string; shieldUrl?: string | null }> }> | null>(null);
 
-  const { data: teams, isFetching } = useQuery({
+  const { data: teams } = useQuery({
     queryKey: ['teams', id],
     queryFn: () => api.get<Team[]>('/teams', { params: { championshipId: id } }).then((r) => r.data),
     enabled: !!id,
@@ -42,7 +43,6 @@ export default function ChampionshipOverview() {
         queryClient.invalidateQueries({ queryKey: ['teams', id] }),
         queryClient.invalidateQueries({ queryKey: ['standings', id] }),
         queryClient.invalidateQueries({ queryKey: ['matches', id] }),
-        queryClient.refetchQueries({ queryKey: ['teams', id] }),
       ]);
     },
     onError: (err) => {
@@ -59,6 +59,7 @@ export default function ChampionshipOverview() {
       setSuccessMsg(res.data?.message || 'Sorteio realizado.');
       setDrawResult(res.data?.groups || []);
       await queryClient.invalidateQueries({ queryKey: ['teams', id] });
+      await queryClient.invalidateQueries({ queryKey: ['bracket', id] });
     },
     onError: (err) => {
       setSuccessMsg('');
@@ -67,7 +68,8 @@ export default function ChampionshipOverview() {
   });
 
   const inviteCode = championship.inviteSlug || '';
-  const publicUrl = inviteCode ? `${window.location.origin}/p/${inviteCode}` : '';
+  const finished = (matches || []).filter((m: { status?: string }) => m.status === 'FINISHED').length;
+  const scheduled = (matches || []).filter((m: { status?: string }) => m.status === 'SCHEDULED').length;
 
   const copyCode = async () => {
     if (!inviteCode) return;
@@ -78,148 +80,96 @@ export default function ChampionshipOverview() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <FigmaPanel>
-          <p className="font-display text-sm text-white/60">Times</p>
-          <p className="mt-1 font-display text-3xl font-bold text-white">{teams?.length ?? 0}</p>
-        </FigmaPanel>
-        <FigmaPanel>
-          <p className="font-display text-sm text-white/60">Partidas</p>
-          <p className="mt-1 font-display text-3xl font-bold text-white">{matches?.length ?? 0}</p>
-        </FigmaPanel>
-        <FigmaPanel>
-          <p className="font-display text-sm text-white/60">Acesso rápido</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Link to={`/championships/${id}/partidas`} className="liga-btn-primary inline-flex text-xs">
-              Ver partidas
-            </Link>
-            {canManage && (
-              <Link to={`/championships/${id}/partidas/nova`} className="rounded-xl border border-white/20 px-3 py-2 font-display text-xs text-white hover:bg-white/10">
-                Criar partida
-              </Link>
-            )}
-          </div>
-        </FigmaPanel>
-      </div>
-
       {successMsg && <FigmaSuccessBanner message={successMsg} />}
       {errorMsg && <FigmaErrorBanner message={errorMsg} />}
 
-      {canManage && (
-        <FigmaPanel>
-          <h2 className="font-display text-lg font-semibold text-white">Inscrição pública (equipes e atletas)</h2>
-          <p className="mt-1 font-display text-sm text-white/60">
-            Link para responsáveis cadastrarem equipe e atletas (9–15 anos). Configure limites em Config. inscrição.
+      <FormSection title="Indicadores" description="Visão rápida desta competição.">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat label="Equipes" value={teams?.length ?? 0} />
+          <Stat label="Partidas" value={matches?.length ?? 0} />
+          <Stat label="Realizadas" value={finished} />
+          <Stat label="Agendadas" value={scheduled} />
+        </div>
+        {canManage && championship.athleteGoal ? (
+          <p className="mt-3 font-display text-sm text-white/55">
+            Meta de atletas: {championship.athleteGoal}
+            {championship.maxTeams ? ` · limite de equipes: ${championship.maxTeams}` : ''}
           </p>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+        ) : null}
+      </FormSection>
+
+      {canManage && (
+        <FormSection title="Operação" description="Atalhos do dia a dia — o menu lateral tem o restante.">
+          <div className="flex flex-wrap gap-2">
+            <Link to={`/championships/${id}/partidas/nova`} className="liga-btn-primary text-sm">
+              Criar partida
+            </Link>
+            <Link to={`/championships/${id}/presenca`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+              Presença QR
+            </Link>
+            <Link to={`/championships/${id}/inscricoes`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+              Inscrições
+            </Link>
+            <Link to={`/championships/${id}/relatorios`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+              Relatórios
+            </Link>
             <a
               href={`${window.location.origin}/inscricao/${id}`}
               target="_blank"
               rel="noreferrer"
-              className="liga-btn-primary text-sm"
+              className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10"
             >
-              Abrir página de inscrição
+              Página pública
             </a>
-            <Link to={`/championships/${id}/inscricoes`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
-              Gerenciar inscrições
-            </Link>
-            <Link to={`/championships/${id}/presenca`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
-              Presença / QR
-            </Link>
-            <Link to={`/championships/${id}/relatorios`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
-              Prestação de contas
+            <Link to={`/championships/${id}/edit`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
+              Editar dados
             </Link>
           </div>
-        </FigmaPanel>
+        </FormSection>
       )}
 
       {canManage && inviteCode && (
-        <FigmaPanel>
-          <h2 className="font-display text-lg font-semibold text-white">Código para os times entrarem</h2>
-          <p className="mt-1 font-display text-sm text-white/60">
-            Os times usam este código em Entrar no torneio. Cada torneio é isolado.
-          </p>
-          <div className="mt-4 flex flex-wrap items-center gap-3">
+        <FormSection title="Código para times" description="Os times entram em Entrar no torneio com este código.">
+          <div className="flex flex-wrap items-center gap-3">
             <code className="rounded-xl bg-black/40 px-4 py-3 font-mono text-lg text-liga-blue">{inviteCode}</code>
             <button type="button" onClick={copyCode} className="liga-btn-primary text-sm">
-              {copied ? 'Copiado!' : 'Copiar código'}
+              {copied ? 'Copiado!' : 'Copiar'}
             </button>
-            {publicUrl && (
-              <a href={publicUrl} target="_blank" rel="noreferrer" className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
-                Página do visitante
-              </a>
-            )}
           </div>
-        </FigmaPanel>
+        </FormSection>
       )}
 
-      {!canManage && (
-        <FigmaPanel>
-          <p className="font-display text-white/80">
-            Seu time participa deste torneio. Cadastre atletas em{' '}
-            <Link to="/meu-time" className="text-liga-blue hover:underline">Meu time</Link>.
-          </p>
-          {user?.teamId && (
-            <Link to={`/teams/${user.teamId}`} className="liga-btn-primary mt-4 inline-flex text-sm">
-              Abrir meu time
-            </Link>
-          )}
-        </FigmaPanel>
-      )}
-
-      {canManage && (
-        <div className="flex flex-wrap gap-3">
-          <Link to={`/championships/${id}/edit`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
-            Editar torneio
-          </Link>
-          <Link to={`/teams/new?championshipId=${id}`} className="liga-btn-primary inline-flex text-sm">
-            Incluir time
-          </Link>
-          <Link to={`/championships/${id}/partidas/nova`} className="rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10">
-            Criar partida
-          </Link>
-        </div>
-      )}
-
-      {canManage && (
-        <FigmaPanel className="space-y-4">
-          <h2 className="font-display text-lg font-semibold text-white">Sorteio de grupos</h2>
-          <p className="font-display text-sm text-white/60">
-            Embaralha os times e distribui nos grupos (A, B, C…). Pode repetir o sorteio.
-          </p>
+      {canManage && (championship.format === 'GROUPS_CUP' || championship.groupCount) && (
+        <FormSection title="Sorteio de grupos" description="Distribui equipes nos grupos para filtrar a criação de partidas.">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="w-36">
-              <FigmaFormField label="Qtd. de grupos">
-                <FigmaInput
-                  type="number"
-                  min={2}
-                  max={16}
-                  value={groupCount}
-                  onChange={(e) => setGroupCount(e.target.value)}
-                />
-              </FigmaFormField>
-            </div>
+            <FigmaFormField label="Qtd. de grupos">
+              <FigmaInput
+                type="number"
+                min={2}
+                max={16}
+                value={groupCount}
+                onChange={(e) => setGroupCount(e.target.value)}
+                className="w-28"
+              />
+            </FigmaFormField>
             <button
               type="button"
-              disabled={drawGroups.isPending || (teams?.length || 0) < 2}
-              onClick={() => {
-                if (!confirm('Sortear grupos agora? A distribuição atual será substituída.')) return;
-                drawGroups.mutate();
-              }}
-              className="liga-btn-primary disabled:opacity-60"
+              disabled={drawGroups.isPending || !(teams?.length)}
+              onClick={() => drawGroups.mutate()}
+              className="liga-btn-primary text-sm disabled:opacity-50"
             >
               {drawGroups.isPending ? 'Sorteando…' : 'Sortear grupos'}
             </button>
           </div>
           {drawResult && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {drawResult.map((g) => (
-                <div key={g.groupName} className="rounded-xl border border-white/10 bg-black/20 p-4">
-                  <p className="font-display font-semibold text-liga-blue">{g.groupName}</p>
-                  <ul className="mt-3 space-y-2">
+                <div key={g.groupName} className="rounded-xl border border-white/10 bg-black/20 p-3">
+                  <p className="font-display font-semibold text-white">{g.groupName}</p>
+                  <ul className="mt-2 space-y-1">
                     {g.teams.map((t) => (
-                      <li key={t.id}>
-                        <TeamBadge name={t.name} shieldUrl={t.shieldUrl} size="sm" />
+                      <li key={t.id} className="font-display text-sm text-white/70">
+                        {t.name}
                       </li>
                     ))}
                   </ul>
@@ -227,61 +177,60 @@ export default function ChampionshipOverview() {
               ))}
             </div>
           )}
-        </FigmaPanel>
+        </FormSection>
       )}
 
-      <div>
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <h2 className="font-display text-xl font-semibold text-white">Times deste torneio</h2>
-          {canManage && (
-            <Link to={`/teams/new?championshipId=${id}`} className="font-display text-sm text-liga-blue hover:underline">
-              + Incluir time
-            </Link>
+      <FormSection
+        title="Equipes"
+        description={canManage ? 'Gerencie o elenco pelo card da equipe.' : 'Times participantes.'}
+      >
+        {canManage && (
+          <Link
+            to={`/teams/new?championshipId=${id}`}
+            className="mb-3 inline-flex rounded-xl border border-white/20 px-4 py-2 font-display text-sm text-white hover:bg-white/10"
+          >
+            Incluir equipe
+          </Link>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {(teams || []).map((t) => (
+            <div key={t.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-3">
+              <Link to={`/teams/${t.id}`} className="min-w-0">
+                <TeamBadge name={t.name} shortName={t.shortName} shieldUrl={t.shieldUrl} />
+              </Link>
+              {canManage && (
+                <button
+                  type="button"
+                  className="shrink-0 font-display text-xs text-red-300 hover:underline"
+                  disabled={removingId === t.id}
+                  onClick={() => {
+                    if (!window.confirm(`Remover ${t.name} do torneio?`)) return;
+                    setRemovingId(t.id);
+                    removeTeam.mutate(t.id);
+                  }}
+                >
+                  Remover
+                </button>
+              )}
+            </div>
+          ))}
+          {!teams?.length && (
+            <p className="font-display text-sm text-white/50">
+              Nenhuma equipe ainda.
+              {user?.role === 'TEAM' ? ' Entre com o código do torneio.' : ''}
+            </p>
           )}
         </div>
-        {!teams?.length ? (
-          <FigmaPanel>
-            <p className="font-display text-white/60">
-              Nenhum time neste torneio ainda.
-              {canManage && ' Inclua um time ou compartilhe o código de entrada.'}
-            </p>
-          </FigmaPanel>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {teams.map((t) => (
-              <article key={t.id} className="liga-card-championship">
-                <TeamBadge name={t.name} shortName={t.shortName} shieldUrl={t.shieldUrl} size="lg" />
-                <p className="mt-2 font-display text-sm font-semibold text-liga-blue-dark">{t.shortName}</p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {(canManage || user?.teamId === t.id) && (
-                    <Link
-                      to={`/teams/${t.id}`}
-                      className="rounded-lg bg-liga-blue/20 px-3 py-1.5 font-display text-sm text-liga-blue hover:bg-liga-blue/30"
-                    >
-                      Atletas / elenco
-                    </Link>
-                  )}
-                  {canManage && (
-                    <button
-                      type="button"
-                      disabled={removingId === t.id || isFetching}
-                      className="rounded-lg border border-red-400/40 px-3 py-1.5 font-display text-sm text-red-300 hover:bg-red-500/10 disabled:opacity-50"
-                      onClick={() => {
-                        if (!confirm(`Remover "${t.name}" deste campeonato?`)) return;
-                        setErrorMsg('');
-                        setRemovingId(t.id);
-                        removeTeam.mutate(t.id);
-                      }}
-                    >
-                      {removingId === t.id ? 'Removendo…' : 'Remover'}
-                    </button>
-                  )}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </div>
+      </FormSection>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-black/20 p-4">
+      <p className="font-display text-sm text-white/55">{label}</p>
+      <p className="mt-1 font-display text-3xl font-bold text-white">{value}</p>
     </div>
   );
 }
