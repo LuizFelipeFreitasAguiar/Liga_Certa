@@ -1,9 +1,12 @@
+import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { Menu, X } from 'lucide-react';
 import { cn } from '@/utils/cn';
-import { isAuthenticated } from '@/utils/auth';
+import { getAuthRole, isAuthenticated } from '@/utils/auth';
+import { isOrgRole } from '@/utils/labels';
 import { LigaLogo } from '@/components/layout/LigaLogo';
 
-const navLinks = [
+const publicLinks = [
   { href: '/#inicio', label: 'Início' },
   { href: '/#planos', label: 'Planos' },
   { href: '/#contato', label: 'Fale conosco' },
@@ -17,42 +20,96 @@ interface MarketingHeaderProps {
 export function MarketingHeader({ variant = 'transparent' }: MarketingHeaderProps) {
   const location = useLocation();
   const loggedIn = isAuthenticated();
+  const role = getAuthRole();
+  const org = isOrgRole(role);
   const isAuthPage = location.pathname.startsWith('/login') || location.pathname.startsWith('/register');
+  const [open, setOpen] = useState(false);
+
+  const accountLinks = [
+    { href: '/dashboard', label: 'Início' },
+    { href: '/championships', label: org || role === 'STAFF' ? 'Competições' : 'Meus torneios' },
+    org ? { href: '/teams', label: 'Equipes' } : { href: '/meu-time', label: 'Meu time' },
+    { href: '/planos', label: 'Planos' },
+    ...(role === 'ADMIN' ? [{ href: '/admin/planos', label: 'Liberar planos' }] : []),
+  ];
+
+  const links = loggedIn ? accountLinks : publicLinks;
 
   return (
     <header
       className={cn(
-        'relative z-20 w-full px-6 py-6 lg:px-12',
-        variant === 'solid' && 'bg-liga-navy',
+        'relative z-30 w-full px-6 py-5 lg:px-12',
+        variant === 'solid' && 'border-b border-white/10 bg-liga-navy',
       )}
     >
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-6">
-        <LigaLogo imageClassName="h-11 sm:h-12" />
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
+        <LigaLogo imageClassName="h-11 sm:h-12" to={loggedIn ? '/dashboard' : '/'} />
 
-        <nav className="hidden items-center gap-8 lg:flex">
-          {navLinks.map((link) => (
-            <a key={link.label} href={link.href} className="liga-nav-link">
+        <nav className="hidden items-center gap-7 lg:flex">
+          {links.map((link) => (
+            <Link
+              key={link.label}
+              to={link.href}
+              className={cn(
+                'liga-nav-link text-base',
+                location.pathname === link.href && 'text-white',
+              )}
+            >
               {link.label}
-            </a>
+            </Link>
           ))}
         </nav>
 
-        {loggedIn ? (
-          <Link
-            to="/dashboard"
-            className="rounded-xl bg-liga-blue px-5 py-2.5 font-body text-base font-medium text-white transition hover:bg-liga-blue/90"
+        <div className="flex items-center gap-2">
+          {loggedIn ? (
+            <Link
+              to="/dashboard"
+              className="hidden rounded-xl bg-liga-blue px-5 py-2.5 font-body text-base font-medium text-white transition hover:bg-liga-blue/90 sm:inline-flex"
+            >
+              Minha conta
+            </Link>
+          ) : (
+            <Link
+              to={isAuthPage ? '/register' : '/login'}
+              className="rounded-xl bg-liga-blue px-5 py-2.5 font-body text-base font-medium text-white transition hover:bg-liga-blue/90"
+            >
+              {isAuthPage ? 'Criar conta' : 'Acessar conta'}
+            </Link>
+          )}
+          <button
+            type="button"
+            className="rounded-lg p-2 text-white lg:hidden"
+            aria-label={open ? 'Fechar menu' : 'Abrir menu'}
+            onClick={() => setOpen((v) => !v)}
           >
-            Minha conta
-          </Link>
-        ) : (
-          <Link
-            to={isAuthPage ? '/register' : '/login'}
-            className="rounded-xl bg-liga-blue px-5 py-2.5 font-body text-base font-medium text-white transition hover:bg-liga-blue/90"
-          >
-            {isAuthPage ? 'Criar conta' : 'Acessar conta'}
-          </Link>
-        )}
+            {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+          </button>
+        </div>
       </div>
+
+      {open && (
+        <nav className="mx-auto mt-4 flex max-w-7xl flex-col gap-1 rounded-2xl border border-white/10 bg-liga-navy-deep/95 p-3 lg:hidden">
+          {links.map((link) => (
+            <Link
+              key={link.label}
+              to={link.href}
+              onClick={() => setOpen(false)}
+              className="rounded-xl px-4 py-3 font-display text-base text-white/90 hover:bg-white/10"
+            >
+              {link.label}
+            </Link>
+          ))}
+          {loggedIn && (
+            <Link
+              to="/dashboard"
+              onClick={() => setOpen(false)}
+              className="mt-1 rounded-xl bg-liga-blue px-4 py-3 text-center font-display text-base font-semibold text-white"
+            >
+              Minha conta
+            </Link>
+          )}
+        </nav>
+      )}
     </header>
   );
 }

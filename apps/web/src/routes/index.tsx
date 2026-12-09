@@ -44,6 +44,7 @@ const EditGoalPage = lazy(() => import('@/pages/standings/EditGoalPage'));
 const PublicPage = lazy(() => import('@/pages/public/PublicPage'));
 const TutorialPage = lazy(() => import('@/pages/TutorialPage'));
 const AdminPlansPage = lazy(() => import('@/pages/admin/AdminPlansPage'));
+const PlansPage = lazy(() => import('@/pages/PlansPage'));
 const ChangePasswordPage = lazy(() => import('@/pages/auth/ChangePasswordPage'));
 
 export const router = createBrowserRouter([
@@ -71,6 +72,7 @@ export const router = createBrowserRouter([
     ),
     children: [
       { path: '/dashboard', element: <DashboardPage /> },
+      { path: '/planos', element: <PlansPage /> },
       { path: '/tutorial', element: <TutorialPage /> },
       {
         path: '/admin/planos',

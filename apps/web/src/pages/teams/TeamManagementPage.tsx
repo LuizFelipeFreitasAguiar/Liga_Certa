@@ -78,7 +78,7 @@ export default function TeamManagementPage() {
           <h3 className="font-display text-xl font-semibold text-white">Elenco</h3>
           {!data.players?.length ? (
             <div className="mt-4">
-              <FigmaEmptyPanel title="Nenhum atleta" description="Cadastre atletas para este time." />
+              <FigmaEmptyPanel title="Time sem atletas cadastrados" description="A equipe já participa da competição. Cadastre os atletas quando quiser." />
             </div>
           ) : (
             <FigmaTable>

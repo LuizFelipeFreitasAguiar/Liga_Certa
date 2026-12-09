@@ -46,6 +46,7 @@ type NavItem = {
 
 const navItems: NavItem[] = [
   { to: '/dashboard', label: 'Início', icon: LayoutDashboard },
+  { to: '/planos', label: 'Planos', icon: BadgeDollarSign },
   { to: '/admin/planos', label: 'Liberar planos', icon: BadgeDollarSign, roles: ['ADMIN'] },
   { to: '/championships', label: 'Competições', icon: Trophy, roles: ['ADMIN', 'ORGANIZER', 'STAFF'] },
   { to: '/teams', label: 'Equipes', icon: Users, roles: ['ADMIN', 'ORGANIZER'] },

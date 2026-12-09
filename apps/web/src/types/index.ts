@@ -63,8 +63,9 @@ export interface Team {
   name: string;
   shortName: string;
   shieldUrl?: string;
-  championshipId: string;
+  championshipId: string | null;
   groupId?: string | null;
+  playerCount?: number;
 }
 
 export interface ChampionshipGroup {

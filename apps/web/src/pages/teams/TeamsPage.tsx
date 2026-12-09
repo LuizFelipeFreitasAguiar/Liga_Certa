@@ -40,7 +40,13 @@ export default function TeamsPage() {
                 <FigmaListCard
                   title={t.name}
                   subtitle={t.shortName}
-                  meta="Ver elenco e gestão"
+                  meta={
+                    (t.playerCount ?? 0) === 0
+                      ? 'Time sem atletas cadastrados'
+                      : t.championshipId
+                        ? 'Vinculada à competição'
+                        : 'Ainda sem competição'
+                  }
                   actionLabel="Gerenciar →"
                   actionTo={`/teams/${t.id}`}
                 />

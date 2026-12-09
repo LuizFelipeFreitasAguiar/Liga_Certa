@@ -82,6 +82,13 @@ function slugify(name: string, id: string) {
 }
 
 const FREE_TEAM_QUOTA = 4;
+let teamOwnerColumnReady = false;
+
+async function ensureTeamOwnerColumn(db: Sql) {
+  if (teamOwnerColumnReady) return;
+  await db`ALTER TABLE teams ADD COLUMN IF NOT EXISTS owner_user_id UUID`;
+  teamOwnerColumnReady = true;
+}
 
 async function countOwnerTeams(db: Sql, ownerId: string) {
   const [row] = await db`
@@ -113,7 +120,8 @@ async function teamInChampionship(db: Sql, teamId: string, championshipId: strin
 
 async function listTeamsInChampionship(db: Sql, championshipId: string) {
   return db`
-    select distinct on (t.id) t.*
+    select distinct on (t.id) t.*,
+      (select count(*)::int from players p where p.team_id = t.id and p.deleted_at is null) as player_count
     from teams t
     left join standings s on s.team_id = t.id and s.championship_id = ${championshipId} and s.deleted_at is null
     where t.deleted_at is null
@@ -746,6 +754,7 @@ api.get('/teams', async (c) => {
   const db = c.get('sql');
   const user = c.get('user');
   const championshipId = c.req.query('championshipId');
+  await ensureTeamOwnerColumn(db);
   const mapTeam = (t: Record<string, unknown>) => ({
     id: t.id,
     name: t.name,
@@ -753,6 +762,8 @@ api.get('/teams', async (c) => {
     shieldUrl: t.shield_url,
     championshipId: t.championship_id,
     groupId: t.group_id,
+    ownerUserId: t.owner_user_id ?? null,
+    playerCount: Number(t.player_count ?? 0),
   });
   if (user.role === 'TEAM') {
     if (!user.teamId) return c.json([]);
@@ -771,17 +782,28 @@ api.get('/teams', async (c) => {
     );
   }
   if (user.role === 'ADMIN') {
-    const rows = await db`select * from teams where deleted_at is null order by name asc`;
+    const rows = await db`
+      select t.*,
+        (select count(*)::int from players p where p.team_id = t.id and p.deleted_at is null) as player_count
+      from teams t
+      where t.deleted_at is null
+      order by t.name asc
+    `;
     return c.json(rows.map(mapTeam));
   }
   const rows = await db`
-    select distinct on (t.id) t.*
+    select distinct on (t.id) t.*,
+      (select count(*)::int from players p where p.team_id = t.id and p.deleted_at is null) as player_count
     from teams t
     left join standings s on s.team_id = t.id and s.deleted_at is null
     left join championships ch_s on ch_s.id = s.championship_id and ch_s.deleted_at is null
     left join championships ch_t on ch_t.id = t.championship_id and ch_t.deleted_at is null
     where t.deleted_at is null
-      and (ch_s.owner_id = ${user.userId} or ch_t.owner_id = ${user.userId})
+      and (
+        t.owner_user_id = ${user.userId}
+        or ch_s.owner_id = ${user.userId}
+        or ch_t.owner_id = ${user.userId}
+      )
     order by t.id, t.name asc
   `;
   return c.json(
@@ -857,6 +879,7 @@ api.post('/teams', async (c) => {
 
   const denied = requireOrg(c);
   if (denied) return denied;
+  await ensureTeamOwnerColumn(db);
 
   const championshipId = body.championshipId || null;
   if (championshipId) {
@@ -871,8 +894,8 @@ api.post('/teams', async (c) => {
   const id = uuid();
   const now = new Date().toISOString();
   await db`
-    insert into teams (id, name, short_name, shield_url, championship_id, group_id, created_at, updated_at)
-    values (${id}, ${body.name.trim()}, ${body.shortName.trim()}, ${body.shieldUrl ?? null}, ${championshipId}, ${body.groupId ?? null}, ${now}, ${now})
+    insert into teams (id, name, short_name, shield_url, championship_id, group_id, owner_user_id, created_at, updated_at)
+    values (${id}, ${body.name.trim()}, ${body.shortName.trim()}, ${body.shieldUrl ?? null}, ${championshipId}, ${body.groupId ?? null}, ${user.userId}, ${now}, ${now})
   `;
   if (championshipId) {
     await db`

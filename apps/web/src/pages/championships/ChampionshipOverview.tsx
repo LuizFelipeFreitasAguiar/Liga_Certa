@@ -195,9 +195,14 @@ export default function ChampionshipOverview() {
         <div className="grid gap-3 sm:grid-cols-2">
           {(teams || []).map((t) => (
             <div key={t.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-black/20 px-3 py-3">
-              <Link to={`/teams/${t.id}`} className="min-w-0">
-                <TeamBadge name={t.name} shortName={t.shortName} shieldUrl={t.shieldUrl} />
-              </Link>
+              <div className="min-w-0">
+                <Link to={`/teams/${t.id}`}>
+                  <TeamBadge name={t.name} shortName={t.shortName} shieldUrl={t.shieldUrl} />
+                </Link>
+                {(t.playerCount ?? 0) === 0 && (
+                  <p className="mt-1 font-display text-xs text-amber-200">Time sem atletas cadastrados</p>
+                )}
+              </div>
               {canManage && (
                 <button
                   type="button"
