@@ -154,188 +154,219 @@ async function writeAudit(
 }
 
 export async function ensureYouthSchema(db: Sql) {
-  await db`ALTER TYPE "UserRole" ADD VALUE IF NOT EXISTS 'STAFF'`.catch(() => undefined);
+  // Uma única subrequest HTTP (transaction) — Workers têm limite baixo de subrequests.
+  const tx = db as Sql & {
+    transaction: (queries: unknown[]) => Promise<unknown>;
+  };
 
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500)`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS description TEXT`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS location VARCHAR(300)`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS regulation TEXT`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS registration_start DATE`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS registration_end DATE`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS max_teams INT DEFAULT 64`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS athlete_goal INT DEFAULT 360`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS max_athletes INT DEFAULT 360`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS max_athletes_per_team INT DEFAULT 20`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS age_min INT DEFAULT 9`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS age_max INT DEFAULT 15`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS age_reference_date DATE`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS terms_participation TEXT`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS terms_image_use TEXT`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS terms_version VARCHAR(40) DEFAULT 'v1'`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS primary_color VARCHAR(20)`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS secondary_color VARCHAR(20)`.catch(() => undefined);
-  await db`ALTER TABLE championships ADD COLUMN IF NOT EXISTS registrations_open BOOLEAN DEFAULT false`.catch(() => undefined);
+  const stmts = [
+    db`
+      DO $$ BEGIN
+        ALTER TYPE "UserRole" ADD VALUE IF NOT EXISTS 'STAFF';
+      EXCEPTION WHEN others THEN NULL;
+      END $$
+    `,
+    db`
+      ALTER TABLE championships
+        ADD COLUMN IF NOT EXISTS logo_url VARCHAR(500),
+        ADD COLUMN IF NOT EXISTS description TEXT,
+        ADD COLUMN IF NOT EXISTS location VARCHAR(300),
+        ADD COLUMN IF NOT EXISTS regulation TEXT,
+        ADD COLUMN IF NOT EXISTS registration_start DATE,
+        ADD COLUMN IF NOT EXISTS registration_end DATE,
+        ADD COLUMN IF NOT EXISTS max_teams INT DEFAULT 64,
+        ADD COLUMN IF NOT EXISTS athlete_goal INT DEFAULT 360,
+        ADD COLUMN IF NOT EXISTS max_athletes INT DEFAULT 360,
+        ADD COLUMN IF NOT EXISTS max_athletes_per_team INT DEFAULT 20,
+        ADD COLUMN IF NOT EXISTS age_min INT DEFAULT 9,
+        ADD COLUMN IF NOT EXISTS age_max INT DEFAULT 15,
+        ADD COLUMN IF NOT EXISTS age_reference_date DATE,
+        ADD COLUMN IF NOT EXISTS terms_participation TEXT,
+        ADD COLUMN IF NOT EXISTS terms_image_use TEXT,
+        ADD COLUMN IF NOT EXISTS terms_version VARCHAR(40) DEFAULT 'v1',
+        ADD COLUMN IF NOT EXISTS primary_color VARCHAR(20),
+        ADD COLUMN IF NOT EXISTS secondary_color VARCHAR(20),
+        ADD COLUMN IF NOT EXISTS registrations_open BOOLEAN DEFAULT false
+    `,
+    db`
+      CREATE TABLE IF NOT EXISTS categories (
+        id TEXT PRIMARY KEY,
+        championship_id TEXT NOT NULL,
+        name VARCHAR(120) NOT NULL,
+        age_min INT NOT NULL,
+        age_max INT NOT NULL,
+        max_slots INT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        deleted_at TIMESTAMPTZ
+      )
+    `,
+    db`CREATE INDEX IF NOT EXISTS categories_championship_id_idx ON categories (championship_id)`,
+    db`
+      ALTER TABLE teams
+        ADD COLUMN IF NOT EXISTS responsible_name VARCHAR(200),
+        ADD COLUMN IF NOT EXISTS responsible_cpf VARCHAR(14),
+        ADD COLUMN IF NOT EXISTS phone VARCHAR(30),
+        ADD COLUMN IF NOT EXISTS email VARCHAR(255),
+        ADD COLUMN IF NOT EXISTS city VARCHAR(120),
+        ADD COLUMN IF NOT EXISTS category_id TEXT,
+        ADD COLUMN IF NOT EXISTS registration_status VARCHAR(30) DEFAULT 'PENDING'
+    `,
+    db`
+      ALTER TABLE players
+        ADD COLUMN IF NOT EXISTS birth_date DATE,
+        ADD COLUMN IF NOT EXISTS document_type VARCHAR(10),
+        ADD COLUMN IF NOT EXISTS document_number VARCHAR(30),
+        ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(200),
+        ADD COLUMN IF NOT EXISTS guardian_cpf VARCHAR(14),
+        ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(30),
+        ADD COLUMN IF NOT EXISTS guardian_email VARCHAR(255),
+        ADD COLUMN IF NOT EXISTS category_id TEXT,
+        ADD COLUMN IF NOT EXISTS championship_id TEXT,
+        ADD COLUMN IF NOT EXISTS registration_number VARCHAR(40),
+        ADD COLUMN IF NOT EXISTS registration_status VARCHAR(30) DEFAULT 'PENDING',
+        ADD COLUMN IF NOT EXISTS qr_token VARCHAR(64),
+        ADD COLUMN IF NOT EXISTS age_at_reference INT
+    `,
+    db`ALTER TABLE players ALTER COLUMN number SET DEFAULT 0`,
+    db`CREATE UNIQUE INDEX IF NOT EXISTS players_qr_token_uidx ON players (qr_token) WHERE qr_token IS NOT NULL AND deleted_at IS NULL`,
+    db`CREATE INDEX IF NOT EXISTS players_championship_id_idx ON players (championship_id)`,
+    db`CREATE INDEX IF NOT EXISTS players_document_number_idx ON players (document_number)`,
+    db`
+      CREATE TABLE IF NOT EXISTS consent_records (
+        id TEXT PRIMARY KEY,
+        championship_id TEXT NOT NULL,
+        player_id TEXT NOT NULL,
+        team_id TEXT,
+        guardian_name VARCHAR(200) NOT NULL,
+        guardian_cpf VARCHAR(14) NOT NULL,
+        term_type VARCHAR(40) NOT NULL,
+        term_version VARCHAR(40) NOT NULL,
+        term_text TEXT NOT NULL,
+        accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        ip_address VARCHAR(64),
+        user_agent TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        deleted_at TIMESTAMPTZ
+      )
+    `,
+    db`
+      CREATE TABLE IF NOT EXISTS attendances (
+        id TEXT PRIMARY KEY,
+        championship_id TEXT NOT NULL,
+        player_id TEXT NOT NULL,
+        attendance_date DATE NOT NULL,
+        recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        recorded_by TEXT,
+        note TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        deleted_at TIMESTAMPTZ,
+        UNIQUE (player_id, attendance_date)
+      )
+    `,
+    db`
+      CREATE TABLE IF NOT EXISTS audit_logs (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        championship_id TEXT,
+        entity_type VARCHAR(60) NOT NULL,
+        entity_id TEXT NOT NULL,
+        action VARCHAR(60) NOT NULL,
+        changes_json JSONB,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `,
+    db`CREATE INDEX IF NOT EXISTS attendances_championship_id_idx ON attendances (championship_id)`,
+    db`CREATE INDEX IF NOT EXISTS audit_logs_championship_id_idx ON audit_logs (championship_id)`,
+  ];
 
-  await db`
-    CREATE TABLE IF NOT EXISTS categories (
-      id TEXT PRIMARY KEY,
-      championship_id TEXT NOT NULL,
-      name VARCHAR(120) NOT NULL,
-      age_min INT NOT NULL,
-      age_max INT NOT NULL,
-      max_slots INT,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      deleted_at TIMESTAMPTZ
-    )
-  `.catch(() => undefined);
-  await db`CREATE INDEX IF NOT EXISTS categories_championship_id_idx ON categories (championship_id)`.catch(() => undefined);
+  if (typeof tx.transaction === 'function') {
+    await tx.transaction(stmts);
+    return;
+  }
 
-  await db`ALTER TABLE teams ADD COLUMN IF NOT EXISTS responsible_name VARCHAR(200)`.catch(() => undefined);
-  await db`ALTER TABLE teams ADD COLUMN IF NOT EXISTS responsible_cpf VARCHAR(14)`.catch(() => undefined);
-  await db`ALTER TABLE teams ADD COLUMN IF NOT EXISTS phone VARCHAR(30)`.catch(() => undefined);
-  await db`ALTER TABLE teams ADD COLUMN IF NOT EXISTS email VARCHAR(255)`.catch(() => undefined);
-  await db`ALTER TABLE teams ADD COLUMN IF NOT EXISTS city VARCHAR(120)`.catch(() => undefined);
-  await db`ALTER TABLE teams ADD COLUMN IF NOT EXISTS category_id TEXT`.catch(() => undefined);
-  await db`ALTER TABLE teams ADD COLUMN IF NOT EXISTS registration_status VARCHAR(30) DEFAULT 'PENDING'`.catch(() => undefined);
-
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS birth_date DATE`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS document_type VARCHAR(10)`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS document_number VARCHAR(30)`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(200)`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS guardian_cpf VARCHAR(14)`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(30)`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS guardian_email VARCHAR(255)`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS category_id TEXT`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS championship_id TEXT`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS registration_number VARCHAR(40)`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS registration_status VARCHAR(30) DEFAULT 'PENDING'`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS qr_token VARCHAR(64)`.catch(() => undefined);
-  await db`ALTER TABLE players ADD COLUMN IF NOT EXISTS age_at_reference INT`.catch(() => undefined);
-  await db`ALTER TABLE players ALTER COLUMN number SET DEFAULT 0`.catch(() => undefined);
-  await db`CREATE UNIQUE INDEX IF NOT EXISTS players_qr_token_uidx ON players (qr_token) WHERE qr_token IS NOT NULL AND deleted_at IS NULL`.catch(() => undefined);
-  await db`CREATE INDEX IF NOT EXISTS players_championship_id_idx ON players (championship_id)`.catch(() => undefined);
-  await db`CREATE INDEX IF NOT EXISTS players_document_number_idx ON players (document_number)`.catch(() => undefined);
-
-  await db`
-    CREATE TABLE IF NOT EXISTS consent_records (
-      id TEXT PRIMARY KEY,
-      championship_id TEXT NOT NULL,
-      player_id TEXT NOT NULL,
-      team_id TEXT,
-      guardian_name VARCHAR(200) NOT NULL,
-      guardian_cpf VARCHAR(14) NOT NULL,
-      term_type VARCHAR(40) NOT NULL,
-      term_version VARCHAR(40) NOT NULL,
-      term_text TEXT NOT NULL,
-      accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      ip_address VARCHAR(64),
-      user_agent TEXT,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      deleted_at TIMESTAMPTZ
-    )
-  `.catch(() => undefined);
-
-  await db`
-    CREATE TABLE IF NOT EXISTS attendances (
-      id TEXT PRIMARY KEY,
-      championship_id TEXT NOT NULL,
-      player_id TEXT NOT NULL,
-      attendance_date DATE NOT NULL,
-      recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      recorded_by TEXT,
-      note TEXT,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-      deleted_at TIMESTAMPTZ,
-      UNIQUE (player_id, attendance_date)
-    )
-  `.catch(() => undefined);
-
-  await db`
-    CREATE TABLE IF NOT EXISTS audit_logs (
-      id TEXT PRIMARY KEY,
-      user_id TEXT,
-      championship_id TEXT,
-      entity_type VARCHAR(60) NOT NULL,
-      entity_id TEXT NOT NULL,
-      action VARCHAR(60) NOT NULL,
-      changes_json JSONB,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `.catch(() => undefined);
+  // Fallback: poucas queries sequenciais
+  for (const s of stmts) {
+    await s.catch(() => undefined);
+  }
 }
 
 /** Rotas públicas — registrar ANTES do authMiddleware. */
 export function registerPublicYouthRoutes(youth: App) {
   // ---- Public: inscrição page data ----
   youth.get('/public/championships/:id/registration', async (c) => {
-    const db = c.get('sql');
-    const id = c.req.param('id');
-    const rows = await db`select * from championships where id = ${id} and deleted_at is null limit 1`;
-    if (!rows.length) return c.json({ message: 'Campeonato não encontrado' }, 404);
-    const ch = rows[0];
-    const categories = await db`
-      select id, name, age_min, age_max, max_slots
-      from categories
-      where championship_id = ${id} and deleted_at is null
-      order by age_min asc, name asc
-    `;
-    const [athleteCount] = await db`
-      select count(*)::int as c from players
-      where championship_id = ${id} and deleted_at is null
-        and coalesce(registration_status, 'PENDING') <> 'REJECTED'
-    `;
-    const [teamCount] = await db`
-      select count(*)::int as c from teams
-      where championship_id = ${id} and deleted_at is null
-    `;
-    const maxAthletes = Number(ch.max_athletes ?? 360);
-    const maxTeams = Number(ch.max_teams ?? 64);
-    const athletes = Number(athleteCount?.c || 0);
-    const teams = Number(teamCount?.c || 0);
-    const today = new Date().toISOString().slice(0, 10);
-    const regStart = ch.registration_start ? String(ch.registration_start).slice(0, 10) : null;
-    const regEnd = ch.registration_end ? String(ch.registration_end).slice(0, 10) : null;
-    const withinPeriod =
-      (!regStart || today >= regStart) && (!regEnd || today <= regEnd);
-    const open =
-      Boolean(ch.registrations_open) &&
-      withinPeriod &&
-      athletes < maxAthletes &&
-      teams < maxTeams;
+    try {
+      const db = c.get('sql');
+      const id = c.req.param('id');
+      const rows = await db`select * from championships where id = ${id} and deleted_at is null limit 1`;
+      if (!rows.length) return c.json({ message: 'Campeonato não encontrado' }, 404);
+      const ch = rows[0];
+      const categories = await db`
+        select id, name, age_min, age_max, max_slots
+        from categories
+        where championship_id = ${id} and deleted_at is null
+        order by age_min asc, name asc
+      `.catch(() => []);
+      const [athleteCount] = await db`
+        select count(*)::int as c from players
+        where championship_id = ${id} and deleted_at is null
+          and coalesce(registration_status, 'PENDING') <> 'REJECTED'
+      `.catch(() => [{ c: 0 }]);
+      const [teamCount] = await db`
+        select count(*)::int as c from teams
+        where championship_id = ${id} and deleted_at is null
+      `.catch(() => [{ c: 0 }]);
+      const maxAthletes = Number(ch.max_athletes ?? 360);
+      const maxTeams = Number(ch.max_teams ?? 64);
+      const athletes = Number(athleteCount?.c || 0);
+      const teams = Number(teamCount?.c || 0);
+      const today = new Date().toISOString().slice(0, 10);
+      const regStart = ch.registration_start ? String(ch.registration_start).slice(0, 10) : null;
+      const regEnd = ch.registration_end ? String(ch.registration_end).slice(0, 10) : null;
+      const withinPeriod =
+        (!regStart || today >= regStart) && (!regEnd || today <= regEnd);
+      const open =
+        Boolean(ch.registrations_open) &&
+        withinPeriod &&
+        athletes < maxAthletes &&
+        teams < maxTeams;
 
-    return c.json({
-      championship: mapChampionship(ch, { public: true }),
-      categories: categories.map((cat) => ({
-        id: cat.id,
-        name: cat.name,
-        ageMin: cat.age_min,
-        ageMax: cat.age_max,
-        maxSlots: cat.max_slots,
-      })),
-      stats: {
-        athletes,
-        teams,
-        maxAthletes,
-        maxTeams,
-        athleteGoal: Number(ch.athlete_goal ?? 360),
-        slotsRemaining: Math.max(0, maxAthletes - athletes),
-      },
-      registrationOpen: open,
-      closedReason: open
-        ? null
-        : !ch.registrations_open
-          ? 'Inscrições não estão abertas.'
-          : !withinPeriod
-            ? 'Fora do período de inscrições.'
-            : athletes >= maxAthletes
-              ? 'Meta/limite de atletas atingido.'
-              : teams >= maxTeams
-                ? 'Limite de equipes atingido.'
-                : 'Inscrições encerradas.',
-    });
+      return c.json({
+        championship: mapChampionship(ch, { public: true }),
+        categories: (categories || []).map((cat: Record<string, unknown>) => ({
+          id: cat.id,
+          name: cat.name,
+          ageMin: cat.age_min,
+          ageMax: cat.age_max,
+          maxSlots: cat.max_slots,
+        })),
+        stats: {
+          athletes,
+          teams,
+          maxAthletes,
+          maxTeams,
+          athleteGoal: Number(ch.athlete_goal ?? 360),
+          slotsRemaining: Math.max(0, maxAthletes - athletes),
+        },
+        registrationOpen: open,
+        closedReason: open
+          ? null
+          : !ch.registrations_open
+            ? 'Inscrições não estão abertas.'
+            : !withinPeriod
+              ? 'Fora do período de inscrições.'
+              : athletes >= maxAthletes
+                ? 'Meta/limite de atletas atingido.'
+                : teams >= maxTeams
+                  ? 'Limite de equipes atingido.'
+                  : 'Inscrições encerradas.',
+      });
+    } catch (err) {
+      console.error('public registration GET', err);
+      return c.json({ message: 'Erro ao carregar inscrição', detail: String(err) }, 500);
+    }
   });
 
   youth.get('/public/comprovante/:token', async (c) => {

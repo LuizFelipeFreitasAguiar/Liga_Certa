@@ -40,9 +40,24 @@ app.use('/api/*', async (c, next) => {
   if (!c.env.DATABASE_URL) return c.json({ message: 'DATABASE_URL missing' }, 500);
   const db = makeSql(c.env.DATABASE_URL);
   c.set('sql', db);
-  if (!schemaReady) schemaReady = ensureSchema(db);
-  await schemaReady;
+  if (!schemaReady) {
+    schemaReady = ensureSchema(db).catch((err) => {
+      schemaReady = null;
+      console.error('ensureSchema failed', err);
+      throw err;
+    });
+  }
+  try {
+    await schemaReady;
+  } catch (err) {
+    return c.json({ message: 'Falha ao preparar banco', detail: String(err) }, 500);
+  }
   await next();
+});
+
+app.onError((err, c) => {
+  console.error('api error', err);
+  return c.json({ message: err.message || 'Erro interno', detail: String(err) }, 500);
 });
 
 function uuid() {
