@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Trash2, Upload } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { brToIso, isoToBr, maskBrDateInput, ageOnReference } from '@/utils/dates';
+import { ImageUploadField } from '@/components/ImageUploadField';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
@@ -30,15 +31,6 @@ const emptyAthlete = (): AthleteForm => ({
   guardianPhone: '',
   guardianEmail: '',
 });
-
-async function uploadPublic(file: File, folder: string) {
-  const fd = new FormData();
-  fd.append('file', file);
-  fd.append('folder', folder);
-  const res = await fetch(`${API}/public/upload`, { method: 'POST', body: fd });
-  if (!res.ok) throw new Error('Falha no upload');
-  return res.json() as Promise<{ url: string }>;
-}
 
 export default function PublicRegistrationPage() {
   const { id } = useParams();
@@ -229,28 +221,13 @@ export default function PublicRegistrationPage() {
                 </select>
               </Field>
             </div>
-            <Field label="Escudo / logo (opcional)">
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-white/70">
-                <Upload className="h-4 w-4" />
-                Enviar imagem
-                <input
-                  type="file"
-                  accept="image/webp,image/png,image/jpeg"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
-                    try {
-                      const up = await uploadPublic(f, 'teams');
-                      setTeam((t) => ({ ...t, shieldUrl: up.url }));
-                    } catch {
-                      setError('Falha ao enviar logo da equipe');
-                    }
-                  }}
-                />
-              </label>
-              {team.shieldUrl && <img src={team.shieldUrl} alt="" className="mt-2 h-12 w-12 object-contain" />}
-            </Field>
+            <ImageUploadField
+              label="Escudo / logo (opcional)"
+              publicUpload
+              folder="teams"
+              value={team.shieldUrl}
+              onChange={(url) => setTeam((t) => ({ ...t, shieldUrl: url || '' }))}
+            />
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Responsável">
                 <input required className={inputCls} value={team.responsibleName} onChange={(e) => setTeam({ ...team, responsibleName: e.target.value })} />
@@ -332,23 +309,17 @@ export default function PublicRegistrationPage() {
                       </div>
                     </Field>
                   </div>
-                  <Field label="Foto do atleta">
-                    <input
-                      type="file"
-                      accept="image/webp,image/png,image/jpeg"
-                      onChange={async (e) => {
-                        const f = e.target.files?.[0];
-                        if (!f) return;
-                        try {
-                          const up = await uploadPublic(f, 'athletes');
-                          updateAthlete(idx, { photoUrl: up.url });
-                        } catch {
-                          setError('Falha ao enviar foto');
-                        }
-                      }}
-                    />
-                    {a.photoUrl && <img src={a.photoUrl} alt="" className="mt-2 h-16 w-16 rounded-lg object-cover" />}
-                  </Field>
+                  <ImageUploadField
+                    label="Foto do atleta"
+                    publicUpload
+                    folder="athletes"
+                    value={a.photoUrl}
+                    onChange={(url) => {
+                      updateAthlete(idx, { photoUrl: url || '' });
+                      if (!url) setError('Falha ao enviar foto');
+                      else setError('');
+                    }}
+                  />
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Responsável legal">
                       <input required className={inputCls} value={a.guardianName} onChange={(e) => updateAthlete(idx, { guardianName: e.target.value })} />

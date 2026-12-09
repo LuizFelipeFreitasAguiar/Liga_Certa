@@ -11,9 +11,11 @@ import {
   FigmaTableRow,
   FigmaTableCell,
 } from '@/components/layout/FigmaAppUI';
+import { BackLink } from '@/components/BackLink';
 import { LoadingState } from '@/design-system/components';
 import { getAuthRole, getAuthUser } from '@/utils/auth';
 import { isOrgRole } from '@/utils/labels';
+import { isoToBr } from '@/utils/dates';
 import api from '@/api/client';
 
 export default function TeamManagementPage() {
@@ -47,10 +49,10 @@ export default function TeamManagementPage() {
 
   return (
     <div>
-      {data.championshipId && (
-        <Link to={`/championships/${data.championshipId}`} className="mb-4 inline-block font-display text-sm text-liga-blue hover:underline">
-          ← Voltar ao campeonato
-        </Link>
+      {data.championshipId ? (
+        <BackLink to={`/championships/${data.championshipId}`} label="Voltar ao campeonato" />
+      ) : (
+        <BackLink to="/dashboard" label="Voltar ao início" />
       )}
       <AppPageHeader
         title={data.name}
@@ -83,24 +85,42 @@ export default function TeamManagementPage() {
               <FigmaTableHead>
                 <FigmaTableCell header>#</FigmaTableCell>
                 <FigmaTableCell header>Nome</FigmaTableCell>
+                <FigmaTableCell header>Nasc.</FigmaTableCell>
                 <FigmaTableCell header>Posição</FigmaTableCell>
               </FigmaTableHead>
               <FigmaTableBody>
-                {data.players.map((p: { id: string; name: string; number: number; position: string }) => (
-                  <FigmaTableRow key={p.id}>
-                    <FigmaTableCell>{p.number}</FigmaTableCell>
-                    <FigmaTableCell className="font-semibold">
-                      {canEdit ? (
-                        <Link to={`/players/${p.id}/edit?teamId=${id}`} className="hover:text-liga-blue hover:underline">
-                          {p.name}
-                        </Link>
-                      ) : (
-                        p.name
-                      )}
-                    </FigmaTableCell>
-                    <FigmaTableCell className="text-liga-blue">{p.position}</FigmaTableCell>
-                  </FigmaTableRow>
-                ))}
+                {data.players.map(
+                  (p: {
+                    id: string;
+                    name: string;
+                    number: number;
+                    position: string;
+                    birthDate?: string;
+                    photoUrl?: string;
+                  }) => (
+                    <FigmaTableRow key={p.id}>
+                      <FigmaTableCell>
+                        <div className="flex items-center gap-2">
+                          {p.photoUrl ? (
+                            <img src={p.photoUrl} alt="" className="h-8 w-8 rounded-full object-cover" />
+                          ) : null}
+                          {p.number}
+                        </div>
+                      </FigmaTableCell>
+                      <FigmaTableCell className="font-semibold">
+                        {canEdit ? (
+                          <Link to={`/players/${p.id}/edit?teamId=${id}`} className="hover:text-liga-blue hover:underline">
+                            {p.name}
+                          </Link>
+                        ) : (
+                          p.name
+                        )}
+                      </FigmaTableCell>
+                      <FigmaTableCell className="text-white/70">{isoToBr(p.birthDate) || '—'}</FigmaTableCell>
+                      <FigmaTableCell className="text-liga-blue">{p.position}</FigmaTableCell>
+                    </FigmaTableRow>
+                  ),
+                )}
               </FigmaTableBody>
             </FigmaTable>
           )}

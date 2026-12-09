@@ -3,7 +3,7 @@ import { cors } from 'hono/cors';
 import { sql as makeSql, type Sql } from './db';
 import { authMiddleware, hashPassword, signToken, verifyPassword, type AuthUser } from './auth';
 import type { Env } from './env';
-import { ensureYouthSchema, registerProtectedYouthRoutes, registerPublicYouthRoutes } from './youth';
+import { ageOnReference, ensureYouthSchema, registerProtectedYouthRoutes, registerPublicYouthRoutes } from './youth';
 
 type Vars = { user: AuthUser; sql: Sql };
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
@@ -811,7 +811,7 @@ api.get('/teams/:id', async (c) => {
     shieldUrl: t.shield_url,
     championshipId: t.championship_id,
     groupId: t.group_id,
-    players: players.map((p) => ({ id: p.id, name: p.name, number: p.number, position: p.position, photoUrl: p.photo_url })),
+    players: players.map((p) => mapPlayerRow(p)),
     coaches: coaches.map((x) => ({ id: x.id, name: x.name })),
     staff: staff.map((s) => ({ id: s.id, name: s.name, role: s.role })),
   });
@@ -944,6 +944,51 @@ api.delete('/teams/:id', async (c) => {
   return c.json({ message: 'Time removido do campeonato' });
 });
 
+function mapPlayerRow(p: Record<string, unknown>) {
+  return {
+    id: p.id,
+    name: p.name,
+    number: p.number,
+    position: p.position,
+    photoUrl: p.photo_url ?? null,
+    teamId: p.team_id,
+    championshipId: p.championship_id ?? null,
+    categoryId: p.category_id ?? null,
+    birthDate: p.birth_date ? String(p.birth_date).slice(0, 10) : null,
+    documentType: p.document_type ?? null,
+    documentNumber: p.document_number ?? null,
+    guardianName: p.guardian_name ?? null,
+    guardianCpf: p.guardian_cpf ?? null,
+    guardianPhone: p.guardian_phone ?? null,
+    guardianEmail: p.guardian_email ?? null,
+    registrationNumber: p.registration_number ?? null,
+    registrationStatus: p.registration_status ?? null,
+    qrToken: p.qr_token ?? null,
+    ageAtReference: p.age_at_reference ?? null,
+  };
+}
+
+function onlyDigits(v: string) {
+  return String(v || '').replace(/\D/g, '');
+}
+
+function parseDateOnly(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value).trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return `${m[1]}-${m[2]}-${m[3]}`;
+}
+
+function randomToken(bytes = 24) {
+  const arr = crypto.getRandomValues(new Uint8Array(bytes));
+  return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 // ---- Players / Coaches / Staff ----
 api.get('/players', async (c) => {
   const db = c.get('sql');
@@ -956,11 +1001,11 @@ api.get('/players', async (c) => {
       return c.json({ message: 'Sem permissão para ver atletas deste time.' }, 403);
     }
     const rows = await db`select * from players where deleted_at is null and team_id = ${teamId} order by number asc`;
-    return c.json(rows.map((p) => ({ id: p.id, name: p.name, number: p.number, position: p.position, photoUrl: p.photo_url, teamId: p.team_id })));
+    return c.json(rows.map((p) => mapPlayerRow(p)));
   }
   if (user.role === 'ADMIN') {
     const rows = await db`select * from players where deleted_at is null order by number asc`;
-    return c.json(rows.map((p) => ({ id: p.id, name: p.name, number: p.number, position: p.position, photoUrl: p.photo_url, teamId: p.team_id })));
+    return c.json(rows.map((p) => mapPlayerRow(p)));
   }
   // Organização: só atletas dos times dos seus campeonatos
   const rows = await db`
@@ -970,24 +1015,121 @@ api.get('/players', async (c) => {
     where p.deleted_at is null and t.deleted_at is null and ch.deleted_at is null and ch.owner_id = ${user.userId}
     order by p.number asc
   `;
-  return c.json(rows.map((p) => ({ id: p.id, name: p.name, number: p.number, position: p.position, photoUrl: p.photo_url, teamId: p.team_id })));
+  return c.json(rows.map((p) => mapPlayerRow(p)));
 });
 
 api.post('/players', async (c) => {
-  const body = await c.req.json<{ name: string; number: number; position: string; teamId: string }>();
+  const body = await c.req.json<{
+    name: string;
+    number: number;
+    position: string;
+    teamId: string;
+    photoUrl?: string;
+    birthDate?: string;
+    documentType?: 'CPF' | 'RG';
+    documentNumber?: string;
+    guardianName?: string;
+    guardianCpf?: string;
+    guardianPhone?: string;
+    guardianEmail?: string;
+  }>();
   const user = c.get('user');
   const teamId = user.role === 'TEAM' ? user.teamId! : body.teamId;
   if (!(await assertTeamAccess(c.get('sql'), user, teamId))) {
     return c.json({ message: 'Você só pode cadastrar atletas do seu time.' }, 403);
   }
   const db = c.get('sql');
+  if (!body.name?.trim()) return c.json({ message: 'Nome obrigatório.' }, 400);
+
+  const teams = await db`select * from teams where id = ${teamId} and deleted_at is null limit 1`;
+  if (!teams.length) return c.json({ message: 'Time não encontrado.' }, 404);
+  const team = teams[0];
+  const championshipId = team.championship_id ? String(team.championship_id) : null;
+
+  let birth: string | null = parseDateOnly(body.birthDate);
+  let ageAtReference: number | null = null;
+  let categoryId: string | null = team.category_id ? String(team.category_id) : null;
+  let ageMin = 9;
+  let ageMax = 15;
+  let refDate = new Date().toISOString().slice(0, 10);
+
+  if (championshipId) {
+    const champs = await db`select * from championships where id = ${championshipId} and deleted_at is null limit 1`;
+    if (champs.length) {
+      const ch = champs[0];
+      ageMin = Number(ch.age_min ?? 9);
+      ageMax = Number(ch.age_max ?? 15);
+      refDate =
+        parseDateOnly(ch.age_reference_date ? String(ch.age_reference_date) : null) ||
+        parseDateOnly(ch.start_date ? String(ch.start_date) : null) ||
+        refDate;
+    }
+  }
+
+  if (birth) {
+    ageAtReference = ageOnReference(birth, refDate);
+    if (ageAtReference < ageMin || ageAtReference > ageMax) {
+      return c.json({
+        message: `Idade ${ageAtReference} fora da faixa permitida (${ageMin}–${ageMax}) na data de referência.`,
+      }, 400);
+    }
+    if (championshipId) {
+      const cats = await db`
+        select id, age_min, age_max from categories
+        where championship_id = ${championshipId} and deleted_at is null
+      `.catch(() => []);
+      const match = (cats || []).find(
+        (x: Record<string, unknown>) =>
+          ageAtReference! >= Number(x.age_min) && ageAtReference! <= Number(x.age_max),
+      );
+      if (match) categoryId = String(match.id);
+    }
+  }
+
+  const docType = body.documentType === 'RG' ? 'RG' : body.documentType === 'CPF' ? 'CPF' : null;
+  const docNumber = body.documentNumber ? onlyDigits(body.documentNumber) : null;
+  if (docNumber && championshipId) {
+    const dup = await db`
+      select id from players
+      where championship_id = ${championshipId} and deleted_at is null
+        and document_number = ${docNumber}
+        and coalesce(registration_status, 'PENDING') <> 'REJECTED'
+      limit 1
+    `;
+    if (dup.length) return c.json({ message: 'Atleta já inscrito nesta competição com este documento.' }, 409);
+  }
+
   const id = uuid();
   const now = new Date().toISOString();
+  const qrToken = randomToken(24);
+  let registrationNumber: string | null = null;
+  if (championshipId) {
+    const [cnt] = await db`
+      select count(*)::int as c from players
+      where championship_id = ${championshipId} and deleted_at is null
+    `.catch(() => [{ c: 0 }]);
+    registrationNumber = `LC-${championshipId.slice(0, 4).toUpperCase()}-${String(Number(cnt?.c || 0) + 1).padStart(4, '0')}`;
+  }
+
   await db`
-    insert into players (id, name, number, position, team_id, created_at, updated_at)
-    values (${id}, ${body.name}, ${body.number}, ${body.position}, ${teamId}, ${now}, ${now})
+    insert into players (
+      id, name, number, position, photo_url, team_id, championship_id, category_id,
+      birth_date, document_type, document_number,
+      guardian_name, guardian_cpf, guardian_phone, guardian_email,
+      registration_number, registration_status, qr_token, age_at_reference,
+      created_at, updated_at
+    ) values (
+      ${id}, ${body.name.trim()}, ${body.number || 0}, ${body.position || 'ATLETA'}, ${body.photoUrl ?? null},
+      ${teamId}, ${championshipId}, ${categoryId},
+      ${birth}, ${docType}, ${docNumber},
+      ${body.guardianName?.trim() || null}, ${body.guardianCpf ? onlyDigits(body.guardianCpf) : null},
+      ${body.guardianPhone || null}, ${body.guardianEmail || null},
+      ${registrationNumber}, ${championshipId ? 'PENDING' : null}, ${championshipId ? qrToken : null}, ${ageAtReference},
+      ${now}, ${now}
+    )
   `;
-  return c.json({ id, name: body.name, number: body.number, position: body.position, teamId }, 201);
+  const rows = await db`select * from players where id = ${id} limit 1`;
+  return c.json(mapPlayerRow(rows[0]), 201);
 });
 
 api.patch('/players/:id', async (c) => {
@@ -999,15 +1141,58 @@ api.patch('/players/:id', async (c) => {
     return c.json({ message: 'Você só pode editar atletas do seu time.' }, 403);
   }
   const body = await c.req.json<Record<string, unknown>>();
+  const birth = parseDateOnly(body.birthDate as string);
+  let ageAtReference = existing[0].age_at_reference as number | null;
+  let categoryId = (body.categoryId as string) || null;
+
+  if (birth && existing[0].championship_id) {
+    const champs = await db`
+      select age_min, age_max, age_reference_date, start_date from championships
+      where id = ${existing[0].championship_id} limit 1
+    `;
+    if (champs.length) {
+      const ref =
+        parseDateOnly(champs[0].age_reference_date ? String(champs[0].age_reference_date) : null) ||
+        parseDateOnly(champs[0].start_date ? String(champs[0].start_date) : null) ||
+        new Date().toISOString().slice(0, 10);
+      ageAtReference = ageOnReference(birth, ref);
+      const ageMin = Number(champs[0].age_min ?? 9);
+      const ageMax = Number(champs[0].age_max ?? 15);
+      if (ageAtReference < ageMin || ageAtReference > ageMax) {
+        return c.json({ message: `Idade ${ageAtReference} fora da faixa (${ageMin}–${ageMax}).` }, 400);
+      }
+      const cats = await db`
+        select id, age_min, age_max from categories
+        where championship_id = ${existing[0].championship_id} and deleted_at is null
+      `.catch(() => []);
+      const match = (cats || []).find(
+        (x: Record<string, unknown>) =>
+          ageAtReference! >= Number(x.age_min) && ageAtReference! <= Number(x.age_max),
+      );
+      if (match) categoryId = String(match.id);
+    }
+  }
+
   await db`
     update players set
       name = coalesce(${(body.name as string) ?? null}, name),
       number = coalesce(${(body.number as number) ?? null}, number),
       position = coalesce(${(body.position as string) ?? null}, position),
+      photo_url = coalesce(${(body.photoUrl as string) ?? null}, photo_url),
+      birth_date = coalesce(${birth}, birth_date),
+      document_type = coalesce(${(body.documentType as string) ?? null}, document_type),
+      document_number = coalesce(${body.documentNumber != null ? onlyDigits(String(body.documentNumber)) : null}, document_number),
+      guardian_name = coalesce(${(body.guardianName as string) ?? null}, guardian_name),
+      guardian_cpf = coalesce(${body.guardianCpf != null ? onlyDigits(String(body.guardianCpf)) : null}, guardian_cpf),
+      guardian_phone = coalesce(${(body.guardianPhone as string) ?? null}, guardian_phone),
+      guardian_email = coalesce(${(body.guardianEmail as string) ?? null}, guardian_email),
+      category_id = coalesce(${categoryId}, category_id),
+      age_at_reference = coalesce(${ageAtReference}, age_at_reference),
       updated_at = ${new Date().toISOString()}
     where id = ${c.req.param('id')}
   `;
-  return c.json({ id: c.req.param('id'), ...body });
+  const rows = await db`select * from players where id = ${c.req.param('id')} limit 1`;
+  return c.json(mapPlayerRow(rows[0]));
 });
 
 api.delete('/players/:id', async (c) => {

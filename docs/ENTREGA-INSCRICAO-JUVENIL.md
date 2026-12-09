@@ -117,4 +117,5 @@ O schema youth é criado/atualizado automaticamente no primeiro request após o 
 2. Configura logo, categorias, termos e abre inscrições
 3. Responsável inscreve equipe + atletas em `/inscricao/:id` com aceites LGPD
 4. Org aprova em Inscrições; comprovante QR em `/comprovante/:token`
-5. Mesário registra presença; org exporta relação nominal e consolidado
+5. Org/mesário registra presença em **Presença**: lê QR pela câmera, cola o token (ou link do comprovante) ou busca por nome/nº — com opção de check-in automático ao escanear
+6. Org exporta relação nominal e consolidado

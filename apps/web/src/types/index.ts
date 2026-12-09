@@ -73,14 +73,19 @@ export interface Player {
   position: string;
   photoUrl?: string;
   teamId: string;
+  championshipId?: string;
   birthDate?: string;
   documentType?: 'CPF' | 'RG';
   documentNumber?: string;
   guardianName?: string;
+  guardianCpf?: string;
+  guardianPhone?: string;
+  guardianEmail?: string;
   registrationNumber?: string;
   registrationStatus?: RegistrationStatus;
   qrToken?: string;
   categoryId?: string;
+  ageAtReference?: number;
 }
 
 export interface Coach {

@@ -1056,7 +1056,7 @@ export function registerProtectedYouthRoutes(youth: App) {
     const err = await assertChampAccess(db, user, id);
     if (err) return c.json(err, 403);
 
-    const token = c.req.query('token');
+    const token = normalizeQrToken(c.req.query('token'));
     const registrationNumber = c.req.query('registrationNumber');
     const name = (c.req.query('name') || '').trim();
 
@@ -1138,9 +1138,10 @@ export function registerProtectedYouthRoutes(youth: App) {
 
     const date = parseDateOnly(body.date) || new Date().toISOString().slice(0, 10);
     let playerId = body.playerId;
-    if (!playerId && body.token) {
+    const token = normalizeQrToken(body.token);
+    if (!playerId && token) {
       const found = await db`
-        select id from players where championship_id = ${id} and qr_token = ${body.token} and deleted_at is null limit 1
+        select id from players where championship_id = ${id} and qr_token = ${token} and deleted_at is null limit 1
       `;
       if (!found.length) return c.json({ message: 'QR inválido' }, 404);
       playerId = String(found[0].id);
@@ -1570,6 +1571,29 @@ ${payload.presenceByDay.map((r) => `<tr><td>${escapeHtml(r.dia)}</td><td>${r.tot
     `;
     return c.json(rows);
   });
+}
+
+/** Aceita token puro ou URL/path do comprovante (.../comprovante/<token>). */
+function normalizeQrToken(raw: string | null | undefined): string {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    const parts = url.pathname.split('/').filter(Boolean);
+    const idx = parts.findIndex((p) => p.toLowerCase() === 'comprovante');
+    if (idx >= 0 && parts[idx + 1]) return parts[idx + 1].trim();
+  } catch {
+    /* not absolute URL */
+  }
+  const m = /(?:^|\/)comprovante\/([^/?#]+)/i.exec(value);
+  if (m?.[1]) {
+    try {
+      return decodeURIComponent(m[1]).trim();
+    } catch {
+      return m[1].trim();
+    }
+  }
+  return value.replace(/\s+/g, '');
 }
 
 function formatBrDate(iso: string) {
